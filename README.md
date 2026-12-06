@@ -1,0 +1,70 @@
+CoverSwap
+=========
+
+Aplicativo para Batocera / Knulli que troca as capas dos seus jogos pelas capas do
+[iiDB](https://iidb.iisu.network), usando a sua própria chave do iiDB.
+
+- Identifica cada jogo pelo `<md5>` que o scraper do Batocera já gravou no `gamelist.xml`
+  (e pelo nome, quando o hash não é conhecido).
+- Grava a capa nova no mesmo arquivo do `<thumbnail>`, com o mesmo nome e formato:
+  o `gamelist.xml` não é alterado.
+- Guarda as capas originais em `images/.originais-coverswap/` de cada sistema; a opção
+  **Desfazer** coloca todas de volta.
+- Lembra o que já baixou (`cache.json`): rodar de novo só busca o que mudou.
+- Jogos que o iiDB não conhece, ou que ele não tem certeza de qual são, ficam com a capa
+  atual e aparecem no `relatorio.txt`.
+
+
+Instalação
+----------
+1. Crie sua chave do iiDB: entre em [iiSU Accounts](https://accounts.iisu.network) e copie a
+   chave da API no seu perfil.
+2. Com o aparelho na rede, abra a pasta compartilhada dele no computador
+   (`\\KNULLI\share` no Windows) e copie:
+   - `coverswap.py` para `system/coverswap/`
+   - `CoverSwap.sh` para `roms/ports/`
+3. Em `system/coverswap/`, crie o arquivo `chave.txt` com a sua chave, em uma linha
+   (veja `chave.txt.exemplo`).
+4. No aparelho: menu **Start > Configurações de jogos > Atualizar listas de jogos**, para o
+   item aparecer em **Ports**.
+
+
+Uso
+---
+**Ports > CoverSwap.** Direcional para cima e para baixo escolhe; qualquer botão confirma.
+
+- **Trocar todas as capas**: troca as capas de todos os sistemas.
+- **Simular**: mostra no `relatorio.txt` o que seria trocado, sem trocar nada.
+- **Desfazer**: volta todas as capas originais.
+
+Durante a troca, qualquer botão para o processo (o que já foi trocado continua trocado).
+No fim, reinicie o EmulationStation (**Start > Sair > Reiniciar EmulationStation**): ele
+guarda as imagens na memória e só mostra as capas novas depois de reiniciar.
+
+Pelo computador, via SSH, também funciona sem tela:
+
+    python3 /userdata/system/coverswap/coverswap.py --texto            # trocar
+    python3 /userdata/system/coverswap/coverswap.py --texto --simular  # simular
+    python3 /userdata/system/coverswap/coverswap.py --texto --desfazer # desfazer
+
+
+Arquivos em `system/coverswap/`
+-------------------------------
+| Arquivo         | O que é                                                    |
+|-----------------|------------------------------------------------------------|
+| `chave.txt`     | Sua chave do iiDB. Não compartilhe.                        |
+| `cache.json`    | O que já foi baixado (apagado pelo Desfazer).              |
+| `relatorio.txt` | Resultado da última execução, jogo a jogo.                 |
+| `saida.log`     | Mensagens de erro, se o aplicativo fechar sozinho.         |
+
+
+Sobre o iiDB
+------------
+O aplicativo usa somente a API pública do iiDB, com a chave de cada usuário e dentro dos
+limites do plano da conta (quando o iiDB pede para esperar, ele espera). Os termos do iiDB
+(seção 8) permitem guardar as artes devolvidas pela API em uma biblioteca pessoal offline.
+A chave só é enviada para a API do iiDB, nunca para o servidor das imagens.
+
+Capas: [iiDB](https://iidb.iisu.network). As artes pertencem aos respectivos donos.
+CoverSwap não é feito nem endossado pelo iiSU; "iiDB" e "iiSU" são marcas do iiSU LLC,
+citadas aqui só como fonte das capas.

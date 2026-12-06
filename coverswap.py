@@ -1,0 +1,565 @@
+#!/usr/bin/env python3
+"""CoverSwap: replaces the game covers on a Batocera / Knulli device with the
+covers from iiDB (iisu.network), using the user's own iiDB API key.
+
+How it works
+  - Reads /userdata/roms/<system>/gamelist.xml. Each game's <md5> (written by
+    the Batocera scraper) identifies the ROM; the name is sent too, as a
+    fallback when the hash is unknown.
+  - Asks iiDB, 25 games per request (POST /api/v1/resolve/batch), for the
+    game and its "boxart" in one go.
+  - Saves the new cover over the file named in <thumbnail> (same name, same
+    format), so gamelist.xml is never touched: EmulationStation rewrites that
+    file itself and could undo any change made to it.
+  - Before replacing, the original goes to images/.originais-coverswap/, and the
+    "Undo" option puts every original back.
+  - Remembers what it downloaded (cache.json), so running it again only
+    fetches what changed.
+  - Games iiDB is not sure about ("needs_choice") or does not know
+    ("not_found") are left alone and listed in relatorio.txt.
+
+Usage
+  On the device: Ports > CoverSwap (screen and controller, pygame).
+  Over SSH:      python3 coverswap.py --texto [--simular | --desfazer]
+  Testing:       CAPAS_ROMS=/path/to/roms python3 coverswap.py --texto --simular
+
+The key goes in chave.txt, next to this file (one line). It is only sent to
+the iiDB API, never to the image server, and never written anywhere else.
+
+iiDB terms (iisu.network/terms, section 8): API access with the user's own
+key, within the published limits; downloaded artwork may be kept for an
+offline personal library. Artwork belongs to its respective owners.
+"""
+import json
+import os
+
+os.environ.setdefault('PYGAME_HIDE_SUPPORT_PROMPT', '1')
+import shutil
+import sys
+import time
+import urllib.error
+import urllib.request
+import xml.etree.ElementTree as ET
+
+VERSAO = '1.0'
+PASTA = os.path.dirname(os.path.abspath(__file__))
+ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
+ARQ_CHAVE = os.path.join(PASTA, 'chave.txt')
+ARQ_CACHE = os.path.join(PASTA, 'cache.json')
+ARQ_RELATORIO = os.path.join(PASTA, 'relatorio.txt')
+API = os.environ.get('CAPAS_API', 'https://iidb-api.iisu.network/api/v1')
+AGENTE = f'CoverSwap/{VERSAO}'
+LOTE = 25                 # most lookups per batch (API limit)
+PAUSA = 0.3               # seconds between batches, to stay well under the limits
+LADO_MAX = 1000           # covers larger than this (pixels) are scaled down
+ORIGINAIS = '.originais-coverswap'
+NAO_ACHADO_DIAS = 30      # "not_found" games are not asked again for this long
+IGNORAR = {'ports', 'pygame', 'imageviewer', 'recordings', 'library', 'tools', 'emulators', 'mpv'}
+
+
+# ---------------------------------------------------------------- texts (pt-BR)
+T = {
+    'titulo': 'CoverSwap',
+    'sub': 'Troca as capas dos jogos pelas do iiDB (iisu.network)',
+    'trocar': 'Trocar todas as capas',
+    'simular': 'Simular (mostra o que mudaria, sem trocar)',
+    'desfazer': 'Desfazer (voltar as capas originais)',
+    'sair': 'Sair',
+    'sem_chave': 'Chave do iiDB não encontrada. Coloque sua chave no arquivo:',
+    'chave_invalida': 'A chave do iiDB foi recusada. Confira o arquivo chave.txt.',
+    'conectando': 'Conectando ao iiDB...',
+    'sem_rede': 'Sem conexão com o iiDB. Confira o Wi-Fi.',
+    'plano': 'Conta iiDB: plano {tier}',
+    'lendo': 'Lendo as listas de jogos...',
+    'jogos': '{n} jogos com capa em {s} sistemas',
+    'sistema': '{sis}: {i} de {n}',
+    'fim': 'Pronto!',
+    'fim_sim': 'Simulação concluída: nada foi trocado.',
+    'resumo': 'Trocadas: {trocadas}   Iguais: {iguais}   Sem capa no iiDB: {sem_capa}',
+    'resumo2': 'Não encontrados: {nao_achados}   Incertos: {incertos}   Erros: {erros}',
+    'relatorio': 'Detalhes em relatorio.txt. Reinicie o EmulationStation para ver as capas novas.',
+    'desfeito': 'Capas originais de volta: {n}',
+    'cancelar': 'Aperte qualquer botão para parar',
+    'cancelado': 'Parado. O que já foi trocado continua trocado.',
+    'aguarde_limite': 'Limite de pedidos do iiDB: aguardando {s} s...',
+    'botao': 'Aperte qualquer botão para voltar',
+    'confirma': 'Trocar todas as capas? (as originais ficam guardadas)',
+    'sim': 'Sim, trocar',
+    'nao': 'Não, voltar',
+}
+
+
+# ---------------------------------------------------------------- iiDB API
+class ErroChave(Exception):
+    pass
+
+
+class Api:
+    def __init__(self, chave, avisar=None):
+        self.chave = chave
+        self.avisar = avisar or (lambda msg: None)
+
+    def _pedido(self, metodo, caminho, corpo=None, tentativas=4):
+        dados = json.dumps(corpo).encode('utf-8') if corpo is not None else None
+        for tentativa in range(tentativas):
+            req = urllib.request.Request(API + caminho, data=dados, method=metodo)
+            req.add_header('X-API-Key', self.chave)
+            req.add_header('User-Agent', AGENTE)
+            req.add_header('Accept', 'application/json')
+            if dados is not None:
+                req.add_header('Content-Type', 'application/json')
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    return json.loads(r.read().decode('utf-8'))
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403):
+                    raise ErroChave() from e
+                if e.code == 429:
+                    espera = int(e.headers.get('Retry-After') or 5)
+                    self.avisar(T['aguarde_limite'].format(s=espera))
+                    time.sleep(espera)
+                    continue
+                if e.code in (500, 502, 503, 504) and tentativa < tentativas - 1:
+                    time.sleep(2 * (tentativa + 1))
+                    continue
+                raise
+            except urllib.error.URLError:
+                if tentativa < tentativas - 1:
+                    time.sleep(2 * (tentativa + 1))
+                    continue
+                raise
+        raise RuntimeError('iiDB: too many retries')
+
+    def acesso(self):
+        return self._pedido('GET', '/me/access')
+
+    def resolver(self, pedidos):
+        return self._pedido('POST', '/resolve/batch', {'lookups': pedidos})['results']
+
+
+def baixar(url):
+    """Artwork comes from a public URL: no key is sent there (iiDB's rule)."""
+    req = urllib.request.Request(url, headers={'User-Agent': AGENTE})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.read()
+
+
+# ---------------------------------------------------------------- gamelists
+def ler_jogos():
+    """[(system, rom folder, game dict)] for every game that has a <thumbnail>."""
+    jogos = []
+    if not os.path.isdir(ROMS):
+        return jogos
+    for sistema in sorted(os.listdir(ROMS)):
+        pasta = os.path.join(ROMS, sistema)
+        arq = os.path.join(pasta, 'gamelist.xml')
+        if sistema in IGNORAR or not os.path.isfile(arq):
+            continue
+        try:
+            raiz = ET.parse(arq).getroot()
+        except ET.ParseError:
+            continue
+        for g in raiz.iter('game'):
+            capa = (g.findtext('thumbnail') or '').strip()
+            if not capa:
+                continue
+            caminho = os.path.normpath(os.path.join(pasta, capa)) if not os.path.isabs(capa) else capa
+            jogos.append((sistema, pasta, {
+                'nome': (g.findtext('name') or '').strip(),
+                'md5': (g.findtext('md5') or '').strip().lower(),
+                'regiao': (g.findtext('region') or '').strip().lower(),
+                'capa': caminho,
+            }))
+    return jogos
+
+
+def pedido_para(sistema, jogo):
+    p = {'artwork': 'recommended', 'slots': ['boxart'], 'candidates_per_slot': 1,
+         'preferred_console': sistema, 'preferred_artwork_console': sistema}
+    if len(jogo['md5']) == 32:
+        p['identity'] = {'kind': 'md5', 'value': jogo['md5']}
+    if jogo['nome']:
+        p['title'] = jogo['nome'][:500]
+    if jogo['regiao']:
+        p['preferred_region'] = jogo['regiao'][:64]
+    return p
+
+
+# ---------------------------------------------------------------- images
+_pygame = None
+
+
+def _pg():
+    global _pygame
+    if _pygame is None:
+        try:
+            import pygame
+            _pygame = pygame
+        except ImportError:
+            _pygame = False
+    return _pygame
+
+
+def gravar_capa(dados, destino, url):
+    """Saves the downloaded image over destino, in destino's format (png/jpg).
+    Uses pygame to convert and scale down; without it, only same-format files."""
+    import io
+    ext = os.path.splitext(destino)[1].lower()
+    temp = destino + '.novo'
+    pg = _pg()
+    if pg:
+        dica = os.path.splitext(url.split('?')[0])[1] or '.png'
+        img = pg.image.load(io.BytesIO(dados), 'capa' + dica)
+        w, h = img.get_size()
+        if max(w, h) > LADO_MAX:
+            f = LADO_MAX / max(w, h)
+            novo = (max(1, round(w * f)), max(1, round(h * f)))
+            try:
+                img = pg.transform.smoothscale(img, novo)
+            except ValueError:          # 8-bit images: smoothscale needs 24/32 bits
+                img = pg.transform.scale(img, novo)
+        pg.image.save(img, temp + ext)
+        os.replace(temp + ext, destino)
+        return
+    assinatura = {'.png': b'\x89PNG', '.jpg': b'\xff\xd8', '.jpeg': b'\xff\xd8'}
+    if not dados.startswith(assinatura.get(ext, b'\x00\x00\x00')):
+        raise ValueError('formato diferente e sem pygame para converter')
+    with open(temp, 'wb') as f:
+        f.write(dados)
+    os.replace(temp, destino)
+
+
+def guardar_original(caminho):
+    """Moves the original cover to images/.originais-coverswap/ (only the first time)."""
+    pasta = os.path.join(os.path.dirname(caminho), ORIGINAIS)
+    copia = os.path.join(pasta, os.path.basename(caminho))
+    if os.path.exists(caminho) and not os.path.exists(copia):
+        os.makedirs(pasta, exist_ok=True)
+        shutil.copy2(caminho, copia)
+
+
+def desfazer():
+    n = 0
+    if not os.path.isdir(ROMS):
+        return n
+    for raiz, pastas, arquivos in os.walk(ROMS):
+        if os.path.basename(raiz) != ORIGINAIS:
+            continue
+        for a in arquivos:
+            shutil.copy2(os.path.join(raiz, a), os.path.join(os.path.dirname(raiz), a))
+            n += 1
+        shutil.rmtree(raiz)
+    if os.path.exists(ARQ_CACHE):
+        os.remove(ARQ_CACHE)
+    return n
+
+
+# ---------------------------------------------------------------- main job
+def ler_cache():
+    try:
+        with open(ARQ_CACHE, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def gravar_cache(cache):
+    with open(ARQ_CACHE + '.novo', 'w', encoding='utf-8') as f:
+        json.dump(cache, f, ensure_ascii=False)
+    os.replace(ARQ_CACHE + '.novo', ARQ_CACHE)
+
+
+def processar(api, simular, progresso, parar):
+    """progresso(texto, feitos, total); parar() -> True to stop. Returns the counters."""
+    cont = dict(trocadas=0, iguais=0, sem_capa=0, nao_achados=0, incertos=0, erros=0)
+    linhas = []
+    cache = ler_cache()
+    agora = time.time()
+    jogos = ler_jogos()
+    pendentes = []
+    for sistema, pasta, jogo in jogos:
+        chave = f"{sistema}/{jogo['md5'] or jogo['nome']}"
+        c = cache.get(chave, {})
+        if c.get('status') == 'not_found' and agora - c.get('quando', 0) < NAO_ACHADO_DIAS * 86400:
+            cont['nao_achados'] += 1
+            continue
+        pendentes.append((chave, sistema, jogo))
+    total = len(pendentes)
+    feitos = 0
+    for i in range(0, total, LOTE):
+        if parar():
+            return cont, linhas, True
+        lote = pendentes[i:i + LOTE]
+        progresso(T['sistema'].format(sis=lote[0][1], i=feitos + 1, n=total), feitos, total)
+        try:
+            resultados = api.resolver([pedido_para(s, j) for _, s, j in lote])
+        except ErroChave:
+            raise
+        except Exception as e:  # noqa: BLE001 - network/server: report and go on
+            cont['erros'] += len(lote)
+            linhas += [f"ERRO   {s}  {j['nome']}: {e}" for _, s, j in lote]
+            feitos += len(lote)
+            continue
+        for (chave, sistema, jogo), res in zip(lote, resultados):
+            feitos += 1
+            if parar():
+                break
+            status = (res.get('match') or {}).get('status', res.get('status'))
+            if status == 'not_found':
+                cont['nao_achados'] += 1
+                cache[chave] = {'status': 'not_found', 'quando': agora}
+                linhas.append(f"NÃO ACHADO  {sistema}  {jogo['nome']}")
+                continue
+            if status == 'needs_choice':
+                cont['incertos'] += 1
+                linhas.append(f"INCERTO     {sistema}  {jogo['nome']} ({res.get('candidate_count', '?')} opções)")
+                continue
+            if status != 'matched':
+                cont['erros'] += 1
+                linhas.append(f"ERRO        {sistema}  {jogo['nome']}: {json.dumps(res)[:200]}")
+                continue
+            capas = (res.get('artwork') or {}).get('boxart') or []
+            if not capas:
+                cont['sem_capa'] += 1
+                linhas.append(f"SEM CAPA    {sistema}  {jogo['nome']}")
+                continue
+            arte = capas[0]
+            marca = f"{arte['id']}:{arte['revision']}"
+            if cache.get(chave, {}).get('arte') == marca and os.path.exists(jogo['capa']):
+                cont['iguais'] += 1
+                continue
+            if simular:
+                cont['trocadas'] += 1
+                linhas.append(f"TROCARIA    {sistema}  {jogo['nome']}  <- {arte['url']}")
+                continue
+            try:
+                dados = baixar(arte['url'])
+                guardar_original(jogo['capa'])
+                gravar_capa(dados, jogo['capa'], arte['url'])
+                cont['trocadas'] += 1
+                cache[chave] = {'status': 'matched', 'arte': marca}
+                linhas.append(f"TROCADA     {sistema}  {jogo['nome']}")
+            except Exception as e:  # noqa: BLE001
+                cont['erros'] += 1
+                linhas.append(f"ERRO        {sistema}  {jogo['nome']}: {e}")
+        if not simular:
+            gravar_cache(cache)
+        progresso(T['sistema'].format(sis=lote[-1][1], i=feitos, n=total), feitos, total)
+        time.sleep(PAUSA)
+    return cont, linhas, False
+
+
+def escrever_relatorio(cont, linhas, simular):
+    with open(ARQ_RELATORIO, 'w', encoding='utf-8') as f:
+        f.write(f"CoverSwap {VERSAO} - {time.strftime('%Y-%m-%d %H:%M')}"
+                f"{' (simulação)' if simular else ''}\n")
+        f.write(T['resumo'].format(**cont) + '\n' + T['resumo2'].format(**cont) + '\n\n')
+        f.write('\n'.join(sorted(linhas)) + '\n')
+        f.write('\nCapas: iiDB (https://iidb.iisu.network). '
+                'As artes pertencem aos respectivos donos.\n')
+
+
+def ler_chave():
+    try:
+        with open(ARQ_CHAVE, encoding='utf-8') as f:
+            return f.read().strip()
+    except OSError:
+        return ''
+
+
+# ---------------------------------------------------------------- text mode (SSH)
+def modo_texto(args):
+    if '--desfazer' in args:
+        print(T['desfeito'].format(n=desfazer()))
+        return
+    chave = ler_chave()
+    if not chave:
+        print(T['sem_chave'], ARQ_CHAVE)
+        return
+    simular = '--simular' in args
+    api = Api(chave, avisar=print)
+    try:
+        info = api.acesso()
+        print(T['plano'].format(tier=(info.get('tier') or {}).get('name', '?')))
+        cont, linhas, _ = processar(api, simular, lambda t, a, b: print(f'\r{t}   ', end='', flush=True),
+                                    lambda: False)
+    except ErroChave:
+        print(T['chave_invalida'])
+        return
+    except urllib.error.URLError:
+        print(T['sem_rede'])
+        return
+    print()
+    escrever_relatorio(cont, linhas, simular)
+    print(T['fim_sim'] if simular else T['fim'])
+    print(T['resumo'].format(**cont))
+    print(T['resumo2'].format(**cont))
+    print(ARQ_RELATORIO)
+
+
+# ---------------------------------------------------------------- screen mode (pygame)
+class Tela:
+    """Full screen, any controller. D-pad / stick up and down move, any button
+    confirms (button numbers differ between devices, so none is special)."""
+
+    def __init__(self, pg):
+        self.pg = pg
+        pg.init()
+        pg.joystick.init()
+        self.controles = [pg.joystick.Joystick(i) for i in range(pg.joystick.get_count())]
+        info = pg.display.Info()
+        tam = (info.current_w, info.current_h) if info.current_w > 0 else (1280, 720)
+        janela = os.environ.get('CAPAS_JANELA')
+        self.tela = pg.display.set_mode((1280, 720) if janela else tam, 0 if janela else pg.FULLSCREEN)
+        pg.mouse.set_visible(False)
+        self.w, self.h = self.tela.get_size()
+        self.f_titulo = pg.font.Font(None, int(self.h * 0.09))
+        self.f = pg.font.Font(None, int(self.h * 0.055))
+        self.f_peq = pg.font.Font(None, int(self.h * 0.042))
+        self.eixo_livre = True
+
+    def eventos(self):
+        """'cima', 'baixo', 'ok' or None, for each event waiting."""
+        pg = self.pg
+        saida = []
+        for e in pg.event.get():
+            if e.type == pg.QUIT:
+                saida.append('sair')
+            elif e.type == pg.KEYDOWN:
+                saida.append({pg.K_UP: 'cima', pg.K_DOWN: 'baixo', pg.K_ESCAPE: 'sair'}.get(e.key, 'ok'))
+            elif e.type == pg.JOYBUTTONDOWN:
+                saida.append('ok')
+            elif e.type == pg.JOYHATMOTION and e.value[1]:
+                saida.append('cima' if e.value[1] > 0 else 'baixo')
+            elif e.type == pg.JOYAXISMOTION and e.axis in (1, 3):
+                if abs(e.value) < 0.3:
+                    self.eixo_livre = True
+                elif abs(e.value) > 0.7 and self.eixo_livre:
+                    self.eixo_livre = False
+                    saida.append('baixo' if e.value > 0 else 'cima')
+            elif e.type == pg.JOYDEVICEADDED:
+                self.controles.append(pg.joystick.Joystick(e.device_index))
+        return saida
+
+    def texto(self, t, y, fonte=None, cor=(235, 235, 235), centro=True):
+        s = (fonte or self.f).render(t, True, cor)
+        x = (self.w - s.get_width()) // 2 if centro else int(self.w * 0.08)
+        self.tela.blit(s, (x, y))
+        return y + s.get_height() + int(self.h * 0.015)
+
+    def fundo(self, subtitulo=True):
+        self.tela.fill((20, 20, 20))
+        self.pg.draw.rect(self.tela, (29, 79, 160), (0, 0, self.w, int(self.h * 0.012)))
+        y = self.texto(T['titulo'], int(self.h * 0.06), self.f_titulo)
+        if subtitulo:
+            y = self.texto(T['sub'], y, self.f_peq, (160, 160, 160))
+        return y + int(self.h * 0.04)
+
+    def menu(self, opcoes, linhas_extra=()):
+        sel = 0
+        relogio = self.pg.time.Clock()
+        while True:
+            y = self.fundo()
+            for t in linhas_extra:
+                y = self.texto(t, y, self.f_peq, (200, 200, 120))
+            y += int(self.h * 0.02)
+            for i, t in enumerate(opcoes):
+                if i == sel:
+                    s = self.f.render(t, True, (255, 255, 255))
+                    caixa = self.pg.Rect(0, 0, s.get_width() + 40, s.get_height() + 16)
+                    caixa.center = (self.w // 2, y + s.get_height() // 2)
+                    self.pg.draw.rect(self.tela, (29, 79, 160), caixa, border_radius=12)
+                y = self.texto(t, y, cor=(255, 255, 255) if i == sel else (150, 150, 150)) + int(self.h * 0.01)
+            self.pg.display.flip()
+            for ev in self.eventos():
+                if ev == 'cima':
+                    sel = (sel - 1) % len(opcoes)
+                elif ev == 'baixo':
+                    sel = (sel + 1) % len(opcoes)
+                elif ev == 'ok':
+                    return sel
+                elif ev == 'sair':
+                    return len(opcoes) - 1
+            relogio.tick(30)
+
+    def mensagem(self, linhas):
+        self.pg.event.clear()
+        while True:
+            y = self.fundo(False)
+            for t in linhas:
+                y = self.texto(t, y, self.f_peq if len(t) > 60 else self.f)
+            self.texto(T['botao'], int(self.h * 0.88), self.f_peq, (130, 130, 130))
+            self.pg.display.flip()
+            if any(ev in ('ok', 'sair') for ev in self.eventos()):
+                return
+            self.pg.time.wait(30)
+
+    def progresso(self, titulo, feitos, total, aviso=''):
+        y = self.fundo(False)
+        y = self.texto(titulo, y)
+        x0, larg, alt = int(self.w * 0.15), int(self.w * 0.7), int(self.h * 0.03)
+        self.pg.draw.rect(self.tela, (60, 60, 60), (x0, y + 20, larg, alt), border_radius=alt // 2)
+        if total:
+            self.pg.draw.rect(self.tela, (29, 79, 160),
+                              (x0, y + 20, max(alt, larg * feitos // total), alt), border_radius=alt // 2)
+        if aviso:
+            self.texto(aviso, y + 40 + alt, self.f_peq, (220, 180, 90))
+        self.texto(T['cancelar'], int(self.h * 0.88), self.f_peq, (130, 130, 130))
+        self.pg.display.flip()
+
+
+def modo_tela(pg):
+    tela = Tela(pg)
+    estado = {'parar': False, 'aviso': ''}
+
+    def parar():
+        if any(ev in ('ok', 'sair') for ev in tela.eventos()):
+            estado['parar'] = True
+        return estado['parar']
+
+    while True:
+        escolha = tela.menu([T['trocar'], T['simular'], T['desfazer'], T['sair']])
+        if escolha == 3:
+            break
+        if escolha == 2:
+            tela.mensagem([T['desfeito'].format(n=desfazer())])
+            continue
+        simular = escolha == 1
+        if not simular and tela.menu([T['sim'], T['nao']], [T['confirma']]) != 0:
+            continue
+        chave = ler_chave()
+        if not chave:
+            tela.mensagem([T['sem_chave'], ARQ_CHAVE])
+            continue
+
+        def avisar(msg):
+            estado['aviso'] = msg
+
+        api = Api(chave, avisar=avisar)
+        tela.progresso(T['conectando'], 0, 0)
+        estado['parar'] = False
+        try:
+            info = api.acesso()
+            plano = T['plano'].format(tier=(info.get('tier') or {}).get('name', '?'))
+            tela.progresso(T['lendo'], 0, 0, plano)
+            cont, linhas, parado = processar(
+                api, simular, lambda t, a, b: tela.progresso(t, a, b, estado['aviso'] or plano), parar)
+        except ErroChave:
+            tela.mensagem([T['chave_invalida']])
+            continue
+        except urllib.error.URLError:
+            tela.mensagem([T['sem_rede']])
+            continue
+        escrever_relatorio(cont, linhas, simular)
+        topo = T['cancelado'] if parado else (T['fim_sim'] if simular else T['fim'])
+        tela.mensagem([topo, T['resumo'].format(**cont), T['resumo2'].format(**cont), T['relatorio']])
+    pg.quit()
+
+
+if __name__ == '__main__':
+    argumentos = sys.argv[1:]
+    pygame_ok = _pg()
+    if '--texto' in argumentos or not pygame_ok:
+        modo_texto(argumentos)
+    else:
+        modo_tela(pygame_ok)
