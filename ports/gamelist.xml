@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<gameList>
+	<game>
+		<path>./CoverSwap.sh</path>
+		<name>CoverSwap</name>
+		<desc>Troca as capas dos jogos pelas capas do iiDB (iisu.network), usando a sua chave do iiDB. As capas originais ficam guardadas e podem ser devolvidas com a opção Desfazer.</desc>
+		<image>./images/CoverSwap-thumb.png</image>
+		<thumbnail>./images/CoverSwap-thumb.png</thumbnail>
+		<marquee>./images/CoverSwap-marquee.png</marquee>
+		<developer>NunoWired</developer>
+		<genre>Ferramenta</genre>
+		<players>1</players>
+	</game>
+</gameList>

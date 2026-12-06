@@ -22,11 +22,15 @@ Instalação
 2. Com o aparelho na rede, abra a pasta compartilhada dele no computador
    (`\\KNULLI\share` no Windows) e copie:
    - `coverswap.py` para `system/coverswap/`
-   - `CoverSwap.sh` para `roms/ports/`
+   - o conteúdo da pasta `ports/` (`CoverSwap.sh`, `gamelist.xml` e `images/`) para
+     `roms/ports/`. Se você já tem um `roms/ports/gamelist.xml`, não substitua: copie só o
+     bloco `<game>...</game>` do CoverSwap para dentro dele.
 3. Em `system/coverswap/`, crie o arquivo `chave.txt` com a sua chave, em uma linha
    (veja `chave.txt.exemplo`).
 4. No aparelho: menu **Start > Configurações de jogos > Atualizar listas de jogos**, para o
-   item aparecer em **Ports**.
+   item aparecer em **Ports**, com capa e logo. (O EmulationStation pode sobrescrever o
+   `gamelist.xml` se ele estiver aberto enquanto você copia; se a capa não aparecer, copie de
+   novo e reinicie o aparelho.)
 
 
 Uso
@@ -64,6 +68,8 @@ O aplicativo usa somente a API pública do iiDB, com a chave de cada usuário e 
 limites do plano da conta (quando o iiDB pede para esperar, ele espera). Os termos do iiDB
 (seção 8) permitem guardar as artes devolvidas pela API em uma biblioteca pessoal offline.
 A chave só é enviada para a API do iiDB, nunca para o servidor das imagens.
+
+A capa e o logo do CoverSwap (`ports/images/`, desenhos em `arte/`) foram feitos para ele.
 
 Capas: [iiDB](https://iidb.iisu.network). As artes pertencem aos respectivos donos.
 CoverSwap não é feito nem endossado pelo iiSU; "iiDB" e "iiSU" são marcas do iiSU LLC,
