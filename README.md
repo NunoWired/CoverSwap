@@ -23,7 +23,33 @@ Aplicativo para Batocera / Knulli que troca as capas dos seus jogos pelas capas 
 Instalação
 ----------
 
-### Com o instalador (recomendado)
+### Pelo menu Ports (recomendado)
+
+Sem SSH e sem terminal, como o PortMaster:
+
+1. Baixe o arquivo `Install.CoverSwap.sh`:
+   https://raw.githubusercontent.com/NunoWired/coverswap/main/Install.CoverSwap.sh
+2. Copie ele para a pasta compartilhada do aparelho no computador
+   (`\\KNULLI\share` no Windows), pasta `roms/ports/` — no aparelho ela é
+   `/userdata/roms/ports/`.
+3. No aparelho: menu **Start > Configurações de jogos > Atualizar listas de jogos**, para o
+   item **Install CoverSwap** aparecer em **Ports**.
+4. Abra **Ports > Install CoverSwap** e espere. Ele baixa a versão mais recente do
+   CoverSwap do GitHub e instala tudo (é o mesmo instalador do passo abaixo, só
+   que sem SSH). Rode de novo quando quiser atualizar o CoverSwap.
+5. Depois abra **Ports > CoverSwap**. Na primeira vez, o assistente do aplicativo
+   pede a sua chave do iiDB e testa a conexão — a chave não é pedida na instalação.
+
+Detalhes:
+- O instalador precisa de internet e do repositório público para baixar (o download é
+  feito sem login). Se o download falhar, ele diz o motivo na tela.
+- Arquivos copiados pela pasta compartilhada chegam sem o bit executável, e o
+  EmulationStation precisa dele para rodar um `.sh` (veja a wiki do Batocera,
+  systems:ports). Se o item **Install CoverSwap** não abrir, rode uma vez via SSH:
+  `chmod +x /userdata/roms/ports/Install.CoverSwap.sh`. O `CoverSwap.sh` do aplicativo
+  é instalado com o bit certo pelo instalador, então o aplicativo em si sempre roda.
+
+### Com o instalador via SSH (alternativa)
 
 1. Baixe o CoverSwap: baixe o ZIP do repositório em
    https://github.com/NunoWired/coverswap (botão verde **Code > Download ZIP**)
@@ -44,7 +70,7 @@ Instalação
    `gamelist.xml` se ele estiver aberto enquanto você instala; se o item não aparecer, atualize
    as listas de novo e reinicie o aparelho.)
 
-### Manual (alternativa)
+### Manual (última alternativa)
 
 1. Crie sua chave do iiDB: entre em [iiSU Accounts](https://accounts.iisu.network) e copie a
    chave da API no seu perfil.
