@@ -45,6 +45,13 @@ Uso
 - **Trocar todas as capas**: troca as capas de todos os sistemas.
 - **Simular**: mostra no `relatorio.txt` o que seria trocado, sem trocar nada.
 - **Desfazer**: volta todas as capas originais.
+- **Escolher sistemas**: mostra os sistemas que têm jogos e deixa marcar quais
+  processar no momento (A marca/desmarca, B volta salvando). Sem nada marcado,
+  todos os sistemas são processados, como antes.
+- **Escolher moldura**: para um sistema, mostra as molduras que o iiDB tem para
+  ele, uma por vez (esquerda/direita troca, A confirma, B cancela) e guarda a
+  escolhida, uma por sistema. Sem escolha, vale a moldura recomendada. Depois
+  de escolher, rode **Trocar todas as capas** para aplicar.
 - **Configurações**: idioma do aplicativo (**Idioma / Language**: English ou Português,
   padrão English), o **Botão de voltar** (aperte o botão que volta em tudo: menus,
   telas de mensagem, e para o download) e as **Molduras** (Ligado/Desligado),
@@ -67,7 +74,7 @@ Arquivos em `system/coverswap/`
 |-----------------|------------------------------------------------------------|
 | `chave.txt`     | Sua chave do iiDB. Não compartilhe.                        |
 | `cache.json`    | O que já foi baixado (apagado pelo Desfazer).              |
-| `config.json`   | Idioma, botão de voltar e molduras escolhidos em Configurações. |
+| `config.json`   | Idioma, botão de voltar, molduras e sistemas/molduras escolhidos. |
 | `molduras/`     | Molduras baixadas, uma por sistema (cache).              |
 | `relatorio.txt` | Resultado da última execução, jogo a jogo.                 |
 | `saida.log`     | Mensagens de erro, se o aplicativo fechar sozinho.         |
