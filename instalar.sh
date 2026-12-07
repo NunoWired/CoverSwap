@@ -2,7 +2,10 @@
 # CoverSwap installer — Batocera / Knulli.
 #
 # Installs CoverSwap on the device:
-#   - copies coverswap.py to /userdata/system/coverswap
+#   - copies coverswap.py to /userdata/system/coverswap, together with
+#     the app's own images (CoverSwap-thumb.png, the square
+#     CoverSwap-thumb-quadrado.png and CoverSwap-marquee.png), so
+#     Settings > Imagem do CoverSwap can apply them
 #   - copies CoverSwap.sh, gamelist.xml and images/ to /userdata/roms/ports
 #   - merges the CoverSwap game into roms/ports/gamelist.xml when one
 #     already exists (with a backup, never replacing the whole file)
@@ -171,7 +174,8 @@ SRC=$(cd "$SRC" 2>/dev/null && pwd) || {
 # 3. Check that all the files we need are there.
 FALTANDO=""
 for _f in coverswap.py ports/CoverSwap.sh ports/gamelist.xml \
-          ports/images/CoverSwap-thumb.png ports/images/CoverSwap-marquee.png; do
+          ports/images/CoverSwap-thumb.png ports/images/CoverSwap-thumb-quadrado.png \
+          ports/images/CoverSwap-marquee.png; do
     if [ ! -f "$SRC/$_f" ]; then
         FALTANDO="$FALTANDO $_f"
     fi
@@ -193,7 +197,13 @@ install_file "$SRC/coverswap.py" "$APP_DIR/coverswap.py"
 install_file "$SRC/ports/CoverSwap.sh" "$PORTS_DIR/CoverSwap.sh"
 chmod +x "$PORTS_DIR/CoverSwap.sh"
 install_file "$SRC/ports/images/CoverSwap-thumb.png" "$PORTS_DIR/images/CoverSwap-thumb.png"
+install_file "$SRC/ports/images/CoverSwap-thumb-quadrado.png" "$PORTS_DIR/images/CoverSwap-thumb-quadrado.png"
 install_file "$SRC/ports/images/CoverSwap-marquee.png" "$PORTS_DIR/images/CoverSwap-marquee.png"
+# The app's own images also live next to coverswap.py, so Settings >
+# Imagem do CoverSwap can apply the rectangular or the square cover.
+install_file "$SRC/ports/images/CoverSwap-thumb.png" "$APP_DIR/CoverSwap-thumb.png"
+install_file "$SRC/ports/images/CoverSwap-thumb-quadrado.png" "$APP_DIR/CoverSwap-thumb-quadrado.png"
+install_file "$SRC/ports/images/CoverSwap-marquee.png" "$APP_DIR/CoverSwap-marquee.png"
 
 # 6. Ports gamelist: copy it when there is none, merge the CoverSwap game
 #    into it when there is one (never replace the whole file).

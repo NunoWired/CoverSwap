@@ -95,6 +95,10 @@ Detalhes:
    - o conteúdo da pasta `ports/` (`CoverSwap.sh`, `gamelist.xml` e `images/`) para
      `roms/ports/`. Se você já tem um `roms/ports/gamelist.xml`, não substitua: copie só o
      bloco `<game>...</game>` do CoverSwap para dentro dele.
+   - as imagens do aplicativo (`ports/images/CoverSwap-thumb.png`,
+     `ports/images/CoverSwap-thumb-quadrado.png` e `ports/images/CoverSwap-marquee.png`)
+     para `system/coverswap/` (são os originais usados pela opção **Imagem do CoverSwap**
+     em Configurações).
 3. Em `system/coverswap/`, crie o arquivo `chave.txt` com a sua chave, em uma linha
    (veja `chave.txt.exemplo`).
 4. No aparelho: menu **Start > Configurações de jogos > Atualizar listas de jogos**, para o
@@ -124,14 +128,19 @@ Uso
   todas as capas** passa a usar a imagem escolhida.
 - **Configurações**: idioma do aplicativo (**Idioma / Language**: English ou Português,
   padrão English), o **Botão de voltar** (aperte o botão que volta em tudo: menus,
-  telas de mensagem, e para o download) e as **Molduras** (Ligado/Desligado),
-  salvos em `config.json` e lembrados na próxima vez que abrir.
+  telas de mensagem, e para o download), as **Molduras** (Ligado/Desligado) e a
+  **Imagem do CoverSwap** (**Retangular** ou **Quadrada**: a capa mostrada para o
+  CoverSwap em Ports — a quadrada tem o formato 1:1 das capas do iiDB; aplicada
+  na hora, bastando atualizar as listas de jogos para ver), salvos em
+  `config.json` e lembrados na próxima vez que abrir.
 - **Atualizar CoverSwap**: verifica no GitHub se há uma versão mais nova (versões
   numeradas, vX.Y.Z — a versão atual aparece no menu principal, embaixo do
   título). Se houver, mostra a versão nova e as novidades, e pergunta se quer
   atualizar (A atualiza, B cancela). A atualização baixa a release, substitui
   o `coverswap.py` (guardando o anterior em `coverswap.py.bak`) e os arquivos
-  do aplicativo em `roms/ports/` (`CoverSwap.sh`, `images/`), e reinicia o
+  do aplicativo em `roms/ports/` (`CoverSwap.sh`, `images/`), e também entrega
+  as imagens do aplicativo em `system/coverswap/` (`CoverSwap-thumb.png`,
+  `CoverSwap-thumb-quadrado.png` e `CoverSwap-marquee.png`), e reinicia o
   aplicativo sozinho. Ela nunca toca no `gamelist.xml`, no `chave.txt`, no
   `config.json`, no `cache.json`, nas `molduras/` nem nas capas originais. Sem
   internet, avisa que não conseguiu verificar. No modo texto (via SSH) não há
@@ -171,6 +180,9 @@ Arquivos em `system/coverswap/`
 |-----------------|------------------------------------------------------------|
 | `chave.txt`     | Sua chave do iiDB. Não compartilhe.                        |
 | `coverswap.py.bak` | Backup da versão anterior, feito pela atualização dentro do aplicativo. |
+| `CoverSwap-thumb.png` | Capa retangular (600x800) do aplicativo, original guardado aqui. |
+| `CoverSwap-thumb-quadrado.png` | Capa quadrada (800x800) do aplicativo, original guardado aqui. |
+| `CoverSwap-marquee.png` | Logo (marquee) do aplicativo, original guardado aqui. |
 | `cache.json`    | O que já foi baixado e as imagens escolhidas por jogo (apagado pelo Desfazer). |
 | `config.json`   | Idioma, botão de voltar, molduras e sistemas/molduras escolhidos. |
 | `molduras/`     | Molduras baixadas, uma por sistema (cache).              |
@@ -186,7 +198,11 @@ limites do plano da conta (quando o iiDB pede para esperar, ele espera). Os term
 (seção 8) permitem guardar as artes devolvidas pela API em uma biblioteca pessoal offline.
 A chave só é enviada para a API do iiDB, nunca para o servidor das imagens.
 
-A capa e o logo do CoverSwap (`ports/images/`, desenhos em `arte/`) foram feitos para ele.
+A capa e o logo do CoverSwap (`ports/images/`, desenhos em `arte/`) foram feitos para ele:
+a capa retangular (`capa.svg`, 600x800) e a quadrada (`capa-quadrada.svg`, 800x800, no
+formato das capas do iiDB), e o logo (`logo.svg`, 442x88). O instalador e a atualização
+dentro do aplicativo colocam os PNGs em `system/coverswap/`; a opção **Imagem do
+CoverSwap** em Configurações escolhe qual capa é mostrada em Ports.
 
 Capas: [iiDB](https://iidb.iisu.network). As artes pertencem aos respectivos donos.
 CoverSwap não é feito nem endossado pelo iiSU; "iiDB" e "iiSU" são marcas do iiSU LLC,
