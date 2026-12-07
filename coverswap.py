@@ -29,6 +29,11 @@ How it works
     is clipped to the border's shape, so its square corners do not
     stick out past the frame's rounded corners; Settings > Molduras
     switches frames off, and borders are cached in molduras/.
+  - Choosing: main menu > Escolher sistemas lists the systems with
+    games, to pick which ones to process (saved in config.json; all
+    of them when nothing is saved). Main menu > Escolher moldura
+    shows the iiDB frames of a system, to pick one per system (also
+    saved in config.json); without a pick, the recommended frame is used.
   - Games iiDB is not sure about ("needs_choice") or does not know
     ("not_found") are left alone and listed in relatorio.txt.
 
@@ -44,6 +49,7 @@ iiDB terms (iisu.network/terms, section 8): API access with the user's own
 key, within the published limits; downloaded artwork may be kept for an
 offline personal library. Artwork belongs to its respective owners.
 """
+import io
 import json
 import os
 
@@ -105,6 +111,20 @@ TRADUCOES = {
         'rel_sem_moldura': 'SEM MOLDURA',
         'resumo_moldura': 'Molduras: {com} sistemas com moldura, {sem} sem',
         'com_moldura': ' + moldura',
+        'escolher_sistemas': 'Escolher sistemas',
+        'escolher_moldura': 'Escolher moldura',
+        'sistemas_titulo': 'Sistemas com jogos: {n}',
+        'sistemas_ajuda': 'A: marcar/desmarcar | B: voltar (salva)',
+        'jogos_n': 'jogos',
+        'sem_sistemas': 'Nenhum sistema com jogos encontrado.',
+        'nenhum_sistema': 'Nenhum sistema selecionado - nada foi trocado.',
+        'moldura_sistema': 'Para qual sistema?',
+        'carregando': 'Carregando...',
+        'moldura_sem': 'Nenhuma moldura no iiDB para este sistema.',
+        'moldura_erro': 'Não foi possível carregar as molduras. Confira o Wi-Fi.',
+        'moldura_n_de': 'Moldura {i} de {n}',
+        'moldura_atual': '(atual)',
+        'moldura_ajuda': 'Esquerda/direita: trocar | A: confirmar | B: cancelar',
         'idioma_atual': 'Idioma atual: {idioma}',
         'sair': 'Sair',
         'sem_chave': 'Chave do iiDB não encontrada. Coloque sua chave no arquivo:',
@@ -169,6 +189,20 @@ TRADUCOES = {
         'rel_sem_moldura': 'NO FRAME',
         'resumo_moldura': 'Frames: {com} systems with a frame, {sem} without',
         'com_moldura': ' + frame',
+        'escolher_sistemas': 'Choose systems',
+        'escolher_moldura': 'Choose frame',
+        'sistemas_titulo': 'Systems with games: {n}',
+        'sistemas_ajuda': 'A: check/uncheck | B: back (saves)',
+        'jogos_n': 'games',
+        'sem_sistemas': 'No system with games found.',
+        'nenhum_sistema': 'No system selected - nothing was replaced.',
+        'moldura_sistema': 'For which system?',
+        'carregando': 'Loading...',
+        'moldura_sem': 'No frame on iiDB for this system.',
+        'moldura_erro': 'Could not load the frames. Check the Wi-Fi.',
+        'moldura_n_de': 'Frame {i} of {n}',
+        'moldura_atual': '(current)',
+        'moldura_ajuda': 'Left/right: change | A: confirm | B: cancel',
         'idioma_atual': 'Current language: {idioma}',
         'sair': 'Exit',
         'sem_chave': 'iiDB key not found. Put your key in the file:',
@@ -296,9 +330,9 @@ class Api:
     def resolver(self, pedidos):
         return self._pedido('POST', '/resolve/batch', {'lookups': pedidos})['results']
 
-    def resolver_plataformas(self, sistemas):
+    def resolver_plataformas(self, sistemas, candidatos=1):
         lookups = [{'console_id': s, 'artwork': 'recommended',
-                    'slots': ['platform_border'], 'candidates_per_slot': 1}
+                    'slots': ['platform_border'], 'candidates_per_slot': candidatos}
                    for s in sistemas]
         return self._pedido('POST', '/resolve/platforms/batch',
                             {'lookups': lookups})['results']
@@ -350,6 +384,26 @@ def pedido_para(sistema, jogo):
     if jogo['regiao']:
         p['preferred_region'] = jogo['regiao'][:64]
     return p
+
+
+def sistemas_com_jogos():
+    """[(system, game count)] for the folders that have a gamelist with
+    at least one game with a thumbnail — the systems the app can work on."""
+    contagem = {}
+    for sistema, _, _ in ler_jogos():
+        contagem[sistema] = contagem.get(sistema, 0) + 1
+    return sorted(contagem.items())
+
+
+def sistemas_selecionados(todos):
+    """The systems to process: all of them when nothing was picked yet
+    (main menu > Escolher sistemas), else only the picked ones that
+    still exist."""
+    salvos = CONFIG.get('sistemas')
+    if not isinstance(salvos, list):
+        return list(todos)
+    sel = set(salvos)
+    return [s for s in todos if s in sel]
 
 
 # ---------------------------------------------------------------- images
@@ -422,7 +476,6 @@ def gravar_capa(dados, destino, url, moldura=None):
     Uses pygame to convert and scale down; without it, only same-format files.
     With moldura (a pygame surface), the platform border is pasted over the
     cover first; without pygame the cover is saved without a frame."""
-    import io
     ext = os.path.splitext(destino)[1].lower()
     temp = destino + '.novo'
     pg = _pg()
@@ -493,39 +546,54 @@ def gravar_cache(cache):
 def buscar_molduras(api, sistemas, cache, simular, linhas):
     """One platform border per system, resolved in batches of LOTE.
 
-    Returns (superficies, tem): superficies maps system -> the loaded
-    pygame surface (real runs only); tem is the set of systems that have
-    a border on iiDB. A border is downloaded once and kept in
-    molduras/<sistema>.png; the cache.json entry 'moldura:<sistema>'
-    (id:revision) tells whether the saved file is still current, so a
-    second run of the same system does not download it again. Systems
-    without a border are left alone, without error. A failed platform
-    lookup leaves every system without a border (logged, covers still
-    swap); an invalid key still raises ErroChave. Opaque "borders"
-    (no transparency) are ignored: pasting one would hide the cover."""
+    Returns (superficies, tem, marcas): superficies maps system -> the
+    loaded pygame surface (real runs only); tem is the set of systems
+    that have a border on iiDB; marcas maps system -> 'id:revision' of
+    the border that will be applied. When a frame was picked for a
+    system (main menu > Escolher moldura, saved in config.json), that
+    one is used; otherwise the recommended one (the first candidate).
+    A border is downloaded once and kept in molduras/<sistema>.png; the
+    cache.json entry 'moldura:<sistema>' (id:revision) tells whether the
+    saved file is still current, so a second run of the same system does
+    not download it again. Systems without a border are left alone,
+    without error. A failed platform lookup leaves every system without
+    a border (logged, covers still swap); an invalid key still raises
+    ErroChave. Opaque "borders" (no transparency) are ignored: pasting
+    one would hide the cover."""
     superficies = {}
     tem = set()
+    marcas = {}
     if not sistemas:
-        return superficies, tem
+        return superficies, tem, marcas
     try:
         resultados = []
         for i in range(0, len(sistemas), LOTE):
-            resultados += api.resolver_plataformas(sistemas[i:i + LOTE])
+            resultados += api.resolver_plataformas(sistemas[i:i + LOTE], candidatos=6)
     except ErroChave:
         raise
     except Exception as e:  # noqa: BLE001 - borders are optional, covers still swap
         linhas.append(f"{T['rel_erro']}  {T['molduras']}: {e}")
-        return superficies, tem
+        return superficies, tem, marcas
     pg = _pg()
+    escolhidas = CONFIG.get('molduras_escolhidas')
+    if not isinstance(escolhidas, dict):
+        escolhidas = {}
     for sistema, res in zip(sistemas, resultados):
         bordas = (res.get('artwork') or {}).get('platform_border') or []
         if not bordas:
             continue
         arte = bordas[0]
+        escolhida = escolhidas.get(sistema)
+        if escolhida is not None:
+            for b in bordas:
+                if str(b.get('id')) == str(escolhida):
+                    arte = b
+                    break
         tem.add(sistema)
+        marca = f"{arte.get('id')}:{arte.get('revision')}"
+        marcas[sistema] = marca
         if simular or not pg:
             continue
-        marca = f"{arte.get('id')}:{arte.get('revision')}"
         arquivo = os.path.join(PASTA_MOLDURAS, sistema + '.png')
         entrada = cache.get(f'moldura:{sistema}', {})
         if entrada.get('marca') != marca or not os.path.isfile(arquivo):
@@ -539,12 +607,14 @@ def buscar_molduras(api, sistemas, cache, simular, linhas):
             except Exception as e:  # noqa: BLE001 - this system stays frameless
                 linhas.append(f"{T['rel_erro']}  {sistema}  {T['molduras']}: {e}")
                 tem.discard(sistema)
+                marcas.pop(sistema, None)
                 continue
         try:
             sup = pg.image.load(arquivo)
         except Exception as e:  # noqa: BLE001 - corrupt cache file: drop it, retry next run
             linhas.append(f"{T['rel_erro']}  {sistema}  {T['molduras']}: {e}")
             tem.discard(sistema)
+            marcas.pop(sistema, None)
             try:
                 os.remove(arquivo)
             except OSError:
@@ -552,9 +622,10 @@ def buscar_molduras(api, sistemas, cache, simular, linhas):
             continue
         if not (sup.get_flags() & pg.SRCALPHA) and sup.get_colorkey() is None:
             tem.discard(sistema)
+            marcas.pop(sistema, None)
             continue
         superficies[sistema] = sup
-    return superficies, tem
+    return superficies, tem, marcas
 
 
 def processar(api, simular, progresso, parar):
@@ -564,6 +635,14 @@ def processar(api, simular, progresso, parar):
     cache = ler_cache()
     agora = time.time()
     jogos = ler_jogos()
+    todos = sorted({s for s, _, _ in jogos})
+    selecionados = sistemas_selecionados(todos)
+    if 'sistemas' in CONFIG and not selecionados:
+        linhas.append(T['nenhum_sistema'])
+        return cont, linhas, False
+    if selecionados != todos:
+        sel = set(selecionados)
+        jogos = [j for j in jogos if j[0] in sel]
     pendentes = []
     for sistema, pasta, jogo in jogos:
         chave = f"{sistema}/{jogo['md5'] or jogo['nome']}"
@@ -574,10 +653,10 @@ def processar(api, simular, progresso, parar):
         pendentes.append((chave, sistema, jogo))
     total = len(pendentes)
     feitos = 0
-    superficies, tem_moldura, aplicadas = {}, set(), set()
+    superficies, tem_moldura, aplicadas, marcas_moldura = {}, set(), set(), {}
     if molduras_ligadas() and pendentes:
         sistemas = sorted({s for _, s, _ in pendentes})
-        superficies, tem_moldura = buscar_molduras(api, sistemas, cache, simular, linhas)
+        superficies, tem_moldura, marcas_moldura = buscar_molduras(api, sistemas, cache, simular, linhas)
         aplicadas = tem_moldura if simular else set(superficies)
         for s in sistemas:
             linhas.append(f"{T['rel_moldura'] if s in aplicadas else T['rel_sem_moldura']}  {s}")
@@ -623,8 +702,9 @@ def processar(api, simular, progresso, parar):
             arte = capas[0]
             marca = f"{arte['id']}:{arte['revision']}"
             com_moldura = sistema in aplicadas
+            marca_moldura = marcas_moldura.get(sistema) if com_moldura else None
             if cache.get(chave, {}).get('arte') == marca and os.path.exists(jogo['capa']) \
-                    and cache.get(chave, {}).get('moldura', False) == com_moldura:
+                    and cache.get(chave, {}).get('moldura') == marca_moldura:
                 cont['iguais'] += 1
                 continue
             if simular:
@@ -637,7 +717,7 @@ def processar(api, simular, progresso, parar):
                 guardar_original(jogo['capa'])
                 gravar_capa(dados, jogo['capa'], arte['url'], superficies.get(sistema))
                 cont['trocadas'] += 1
-                cache[chave] = {'status': 'matched', 'arte': marca, 'moldura': com_moldura}
+                cache[chave] = {'status': 'matched', 'arte': marca, 'moldura': marca_moldura}
                 linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}"
                              f"{T['com_moldura'] if com_moldura else ''}")
             except Exception as e:  # noqa: BLE001
@@ -766,6 +846,7 @@ class Tela:
         self.f = pg.font.Font(None, int(self.h * 0.055))
         self.f_peq = pg.font.Font(None, int(self.h * 0.042))
         self.eixo_livre = True
+        self.eixo_livre_h = True
 
     def aplicar_voltar(self):
         """(Re-)reads the back button: config.json wins, then es_input.cfg.
@@ -811,10 +892,11 @@ class Tela:
             pg.time.wait(30)
 
     def eventos(self):
-        """'cima', 'baixo', 'ok', 'voltar' or 'sair', for each event waiting.
-        'voltar' is the back button: the key captured in Settings, the
-        joystick button captured there, or the action "b" in es_input.cfg.
-        Every other controller button or key is 'ok'."""
+        """'cima', 'baixo', 'esquerda', 'direita', 'ok', 'voltar' or 'sair',
+        for each event waiting. 'voltar' is the back button: the key
+        captured in Settings, the joystick button captured there, or the
+        action "b" in es_input.cfg. Every other controller button or key
+        is 'ok'."""
         pg = self.pg
         saida = []
         for e in pg.event.get():
@@ -824,11 +906,21 @@ class Tela:
                 if e.key == self.tecla_voltar:
                     saida.append('voltar')
                 else:
-                    saida.append({pg.K_UP: 'cima', pg.K_DOWN: 'baixo', pg.K_ESCAPE: 'sair'}.get(e.key, 'ok'))
+                    saida.append({pg.K_UP: 'cima', pg.K_DOWN: 'baixo', pg.K_LEFT: 'esquerda',
+                                  pg.K_RIGHT: 'direita', pg.K_ESCAPE: 'sair'}.get(e.key, 'ok'))
             elif e.type == pg.JOYBUTTONDOWN:
                 saida.append('voltar' if e.button in self.botoes_voltar else 'ok')
-            elif e.type == pg.JOYHATMOTION and e.value[1]:
-                saida.append('cima' if e.value[1] > 0 else 'baixo')
+            elif e.type == pg.JOYHATMOTION:
+                if e.value[1]:
+                    saida.append('cima' if e.value[1] > 0 else 'baixo')
+                if e.value[0]:
+                    saida.append('esquerda' if e.value[0] < 0 else 'direita')
+            elif e.type == pg.JOYAXISMOTION and e.axis in (0, 2):
+                if abs(e.value) < 0.3:
+                    self.eixo_livre_h = True
+                elif abs(e.value) > 0.7 and self.eixo_livre_h:
+                    self.eixo_livre_h = False
+                    saida.append('esquerda' if e.value < 0 else 'direita')
             elif e.type == pg.JOYAXISMOTION and e.axis in (1, 3):
                 if abs(e.value) < 0.3:
                     self.eixo_livre = True
@@ -880,6 +972,87 @@ class Tela:
                     # B goes back, like Esc: every menu's last option is the
                     # back / cancel / exit action (Voltar, Não, Sair).
                     return len(opcoes) - 1
+            relogio.tick(30)
+
+    def lista_marcacao(self, opcoes, marcadas, linhas_extra=()):
+        """Checklist: up/down moves, A toggles the [x], B goes back.
+        Returns the set of selected indices."""
+        if not opcoes:
+            return set()
+        sel = 0
+        marcadas = set(marcadas)
+        relogio = self.pg.time.Clock()
+        while True:
+            y = self.fundo()
+            for t in linhas_extra:
+                y = self.texto(t, y, self.f_peq, (200, 200, 120))
+            y += int(self.h * 0.02)
+            for i, t in enumerate(opcoes):
+                texto = ('[x] ' if i in marcadas else '[ ] ') + t
+                if i == sel:
+                    s = self.f.render(texto, True, (255, 255, 255))
+                    caixa = self.pg.Rect(0, 0, s.get_width() + 40, s.get_height() + 16)
+                    caixa.center = (self.w // 2, y + s.get_height() // 2)
+                    self.pg.draw.rect(self.tela, (29, 79, 160), caixa, border_radius=12)
+                y = self.texto(texto, y, cor=(255, 255, 255) if i == sel else (150, 150, 150)) + int(self.h * 0.01)
+            self.pg.display.flip()
+            for ev in self.eventos():
+                if ev == 'cima':
+                    sel = (sel - 1) % len(opcoes)
+                elif ev == 'baixo':
+                    sel = (sel + 1) % len(opcoes)
+                elif ev == 'ok':
+                    if sel in marcadas:
+                        marcadas.discard(sel)
+                    else:
+                        marcadas.add(sel)
+                elif ev in ('voltar', 'sair'):
+                    return marcadas
+            relogio.tick(30)
+
+    def galeria_moldura(self, candidatos, atual_id):
+        """Shows one frame at a time, large: left/right changes it, A
+        confirms, B cancels. candidatos is [(artwork dict, surface)].
+        Returns the chosen artwork dict, or None. The frame is shown
+        over a grey square, like a cover, so its shape can be seen."""
+        pg = self.pg
+        atual = 0
+        if atual_id is not None:
+            for i, (arte, _) in enumerate(candidatos):
+                if str(arte.get('id')) == str(atual_id):
+                    atual = i
+                    break
+        idx = atual
+        relogio = pg.time.Clock()
+        while True:
+            arte, sup = candidatos[idx]
+            y = self.fundo()
+            w, h = sup.get_size()
+            maxw, maxh = int(self.w * 0.85), int(self.h * 0.5)
+            f = min(maxw / w, maxh / h)
+            novo = (max(1, round(w * f)), max(1, round(h * f)))
+            try:
+                sup = pg.transform.smoothscale(sup, novo)
+            except ValueError:          # 8-bit images: smoothscale needs 24/32 bits
+                sup = pg.transform.scale(sup, novo)
+            x = (self.w - novo[0]) // 2
+            pg.draw.rect(self.tela, (200, 200, 200), (x, y, novo[0], novo[1]))
+            self.tela.blit(sup, (x, y))
+            legenda = T['moldura_n_de'].format(i=idx + 1, n=len(candidatos))
+            if idx == atual:
+                legenda += ' ' + T['moldura_atual']
+            y = self.texto(legenda, y + novo[1] + int(self.h * 0.02))
+            self.texto(T['moldura_ajuda'], y, self.f_peq, (160, 160, 160))
+            pg.display.flip()
+            for ev in self.eventos():
+                if ev == 'esquerda':
+                    idx = (idx - 1) % len(candidatos)
+                elif ev == 'direita':
+                    idx = (idx + 1) % len(candidatos)
+                elif ev == 'ok':
+                    return arte
+                elif ev in ('voltar', 'sair'):
+                    return None
             relogio.tick(30)
 
     def mensagem(self, linhas):
@@ -958,6 +1131,88 @@ def configuracoes(tela):
             tela.aplicar_voltar()
 
 
+def escolher_sistemas(tela):
+    """Checklist of the systems with games: A toggles, B goes back saving.
+    Saved in config.json; nothing saved means all systems are processed."""
+    sistemas = sistemas_com_jogos()
+    if not sistemas:
+        tela.mensagem([T['sem_sistemas']])
+        return
+    nomes = [s for s, _ in sistemas]
+    opcoes = [f"{s} ({n} {T['jogos_n']})" for s, n in sistemas]
+    if 'sistemas' in CONFIG:
+        salvos = CONFIG.get('sistemas')
+        marcadas = {i for i, s in enumerate(nomes)
+                    if isinstance(salvos, list) and s in salvos}
+    else:
+        marcadas = set(range(len(nomes)))
+    escolhidas = tela.lista_marcacao(
+        opcoes, marcadas,
+        [T['sistemas_titulo'].format(n=len(nomes)), T['sistemas_ajuda']])
+    CONFIG['sistemas'] = [nomes[i] for i in sorted(escolhidas)]
+    gravar_config(CONFIG)
+
+
+def escolher_moldura(tela):
+    """Frame picker: pick a system, then one of its iiDB frames (A
+    confirms, B cancels without changing anything). One frame per
+    system, saved in config.json; without a pick, the recommended
+    frame is used. Run "Trocar todas as capas" afterwards to apply it."""
+    while True:
+        sistemas = sistemas_com_jogos()
+        if not sistemas:
+            tela.mensagem([T['sem_sistemas']])
+            return
+        nomes = [s for s, _ in sistemas]
+        opcoes = [f"{s} ({n} {T['jogos_n']})" for s, n in sistemas]
+        opcoes.append(T['voltar'])
+        sel = tela.menu(opcoes, [T['moldura_sistema']])
+        if sel == len(opcoes) - 1:
+            return
+        sistema = nomes[sel]
+        chave = ler_chave()
+        if not chave:
+            tela.mensagem([T['sem_chave'], ARQ_CHAVE])
+            continue
+        api = Api(chave, avisar=lambda msg: None)
+        tela.progresso(T['carregando'], 0, 0)
+        try:
+            resultados = api.resolver_plataformas([sistema], candidatos=6)
+            bordas = (resultados[0].get('artwork') or {}).get('platform_border') or []
+        except ErroChave:
+            tela.mensagem([T['chave_invalida']])
+            continue
+        except urllib.error.URLError:
+            tela.mensagem([T['sem_rede']])
+            continue
+        except Exception as e:  # noqa: BLE001 - show it and go back to the list
+            tela.mensagem([f"{T['rel_erro']}  {e}"])
+            continue
+        if not bordas:
+            tela.mensagem([T['moldura_sem']])
+            continue
+        candidatos = []
+        for arte in bordas:
+            try:
+                dados = baixar(arte['url'])
+                sup = tela.pg.image.load(io.BytesIO(dados), 'moldura.png')
+                candidatos.append((arte, sup))
+            except Exception:  # noqa: BLE001 - this candidate is skipped
+                continue
+        if not candidatos:
+            tela.mensagem([T['moldura_erro']])
+            continue
+        escolhidas = CONFIG.get('molduras_escolhidas')
+        atual = escolhidas.get(sistema) if isinstance(escolhidas, dict) else None
+        escolhida = tela.galeria_moldura(candidatos, atual)
+        if escolhida is None:
+            continue
+        novas = dict(escolhidas) if isinstance(escolhidas, dict) else {}
+        novas[sistema] = escolhida.get('id')
+        CONFIG['molduras_escolhidas'] = novas
+        gravar_config(CONFIG)
+
+
 def modo_tela(pg):
     tela = Tela(pg)
     estado = {'parar': False, 'aviso': ''}
@@ -968,11 +1223,18 @@ def modo_tela(pg):
         return estado['parar']
 
     while True:
-        escolha = tela.menu([T['trocar'], T['simular'], T['desfazer'], T['config'], T['sair']])
-        if escolha == 4:
+        escolha = tela.menu([T['trocar'], T['simular'], T['desfazer'], T['escolher_sistemas'],
+                             T['escolher_moldura'], T['config'], T['sair']])
+        if escolha == 6:
             break
-        if escolha == 3:
+        if escolha == 5:
             configuracoes(tela)
+            continue
+        if escolha == 4:
+            escolher_moldura(tela)
+            continue
+        if escolha == 3:
+            escolher_sistemas(tela)
             continue
         if escolha == 2:
             tela.mensagem([T['desfeito'].format(n=desfazer())])
