@@ -1468,6 +1468,33 @@ class Tela:
             pontos = [(x - a, y), (x + a, y), (x, y + a)]
         self.pg.draw.polygon(self.tela, (160, 160, 160), pontos)
 
+    def _seta_lado(self, x, y, esquerda=True, a=None):
+        """Side arrow for the galleries: a filled triangle pointing
+        left/right, same grey as the scroll arrows. (x, y) is the tip's
+        centre; `a` is the half-size."""
+        if a is None:
+            a = int(self.h * 0.03)
+        if esquerda:
+            pontos = [(x - a, y), (x + a, y - a), (x + a, y + a)]
+        else:
+            pontos = [(x + a, y), (x - a, y - a), (x - a, y + a)]
+        self.pg.draw.polygon(self.tela, COR_TEXTO_FRACO, pontos)
+
+    def _setas_galeria(self, x_img, alt_img, y_img, n):
+        """Side arrows of a gallery, shown only when there is more than
+        one image. Navigation wraps, so both sides always show. They are
+        drawn in the free space beside the image card (the card starts
+        12 px right of the image), never covering it."""
+        if n <= 1:
+            return
+        margem = x_img - 12
+        if margem < 12:
+            return
+        a = min(int(self.h * 0.03), margem // 2 - 2)
+        cy = y_img + alt_img // 2
+        self._seta_lado(margem // 2, cy, esquerda=True, a=a)
+        self._seta_lado(self.w - margem // 2, cy, esquerda=False, a=a)
+
     def menu(self, opcoes, linhas_extra=(), icones=None, painel=False):
         """Up/down moves, A selects, B/Esc picks the last option. Long
         lists scroll: only the rows that fit on screen are drawn, with
@@ -1639,6 +1666,7 @@ class Tela:
             self.pg.draw.rect(self.tela, COR_CARTAO, fundo_img, border_radius=18)
             self.pg.draw.rect(self.tela, COR_BORDA_CARTAO, fundo_img, 2, border_radius=18)
             self.tela.blit(sup, (x, y))
+            self._setas_galeria(x, novo[1], y, len(candidatos))
             legenda = T['moldura_n_de'].format(i=idx + 1, n=len(candidatos))
             if idx == atual:
                 legenda += ' ' + T['moldura_atual']
@@ -1686,6 +1714,7 @@ class Tela:
             self.pg.draw.rect(self.tela, COR_CARTAO, fundo_img, border_radius=18)
             self.pg.draw.rect(self.tela, COR_BORDA_CARTAO, fundo_img, 2, border_radius=18)
             self.tela.blit(sup, (x, y))
+            self._setas_galeria(x, novo[1], y, len(candidatos))
             legenda = T['imagem_n_de'].format(i=idx + 1, n=len(candidatos))
             if idx == atual:
                 legenda += ' ' + T['moldura_atual']
