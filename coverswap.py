@@ -17,6 +17,11 @@ How it works
     fetches what changed.
   - Language: Settings > Idioma / Language (Português or English), saved in
     config.json next to this file, so it is remembered next time.
+  - Back button: the button that stops a download and goes back on message
+    screens. Read from es_input.cfg when it exists, or set it in Settings >
+    Back button (press the button once); saved in config.json. Needed on
+    devices without es_input.cfg, like the Trimui Smart Pro with Knulli,
+    whose controls arrive as keyboard keys instead of joystick buttons.
   - Games iiDB is not sure about ("needs_choice") or does not know
     ("not_found") are left alone and listed in relatorio.txt.
 
@@ -76,6 +81,14 @@ TRADUCOES = {
         'config': 'Configurações',
         'idioma': 'Idioma / Language',
         'voltar': 'Voltar',
+        'botao_voltar': 'Botão de voltar',
+        'voltar_capturar': 'Aperte o botão de voltar',
+        'voltar_capturar_esc': 'Esc cancela',
+        'voltar_atual': 'Botão de voltar atual: {botao}',
+        'voltar_botao_n': 'botão {id}',
+        'voltar_botoes_n': 'botões {ids}',
+        'voltar_tecla_n': 'tecla {nome}',
+        'voltar_nao_definido': 'não definido (qualquer botão cancela)',
         'idioma_atual': 'Idioma atual: {idioma}',
         'sair': 'Sair',
         'sem_chave': 'Chave do iiDB não encontrada. Coloque sua chave no arquivo:',
@@ -97,6 +110,7 @@ TRADUCOES = {
         'cancelado': 'Parado. O que já foi trocado continua trocado.',
         'aguarde_limite': 'Limite de pedidos do iiDB: aguardando {s} s...',
         'botao': 'Aperte qualquer botão para voltar',
+        'voltar_msg': 'Aperte B para voltar',
         'confirma': 'Trocar todas as capas? (as originais ficam guardadas)',
         'sim': 'Sim, trocar',
         'nao': 'Não, voltar',
@@ -110,8 +124,9 @@ TRADUCOES = {
         'simulacao': ' (simulação)',
         'relatorio_rodape': 'Capas: iiDB (https://iidb.iisu.network). '
                             'As artes pertencem aos respectivos donos.',
-        'aviso_sem_botao': 'AVISO   Sem botão "b" em es_input.cfg: '
-                           'qualquer botão cancela o download.',
+        'aviso_sem_botao': 'AVISO   Sem botão de voltar definido: '
+                           'qualquer botão cancela o download. Defina em '
+                           'Configurações > Botão de voltar.',
     },
     'en': {
         'titulo': 'CoverSwap',
@@ -122,6 +137,14 @@ TRADUCOES = {
         'config': 'Settings',
         'idioma': 'Idioma / Language',
         'voltar': 'Back',
+        'botao_voltar': 'Back button',
+        'voltar_capturar': 'Press the back button',
+        'voltar_capturar_esc': 'Esc cancels',
+        'voltar_atual': 'Current back button: {botao}',
+        'voltar_botao_n': 'button {id}',
+        'voltar_botoes_n': 'buttons {ids}',
+        'voltar_tecla_n': 'key {nome}',
+        'voltar_nao_definido': 'not set (any button cancels)',
         'idioma_atual': 'Current language: {idioma}',
         'sair': 'Exit',
         'sem_chave': 'iiDB key not found. Put your key in the file:',
@@ -143,6 +166,7 @@ TRADUCOES = {
         'cancelado': 'Stopped. Covers already replaced stay replaced.',
         'aguarde_limite': 'iiDB request limit: waiting {s} s...',
         'botao': 'Press any button to go back',
+        'voltar_msg': 'Press B to go back',
         'confirma': 'Replace all covers? (the originals are kept safe)',
         'sim': 'Yes, replace',
         'nao': 'No, go back',
@@ -156,8 +180,9 @@ TRADUCOES = {
         'simulacao': ' (simulation)',
         'relatorio_rodape': 'Covers: iiDB (https://iidb.iisu.network). '
                             'The artwork belongs to its respective owners.',
-        'aviso_sem_botao': 'WARNING   No "b" button in es_input.cfg: '
-                           'any button cancels the download.',
+        'aviso_sem_botao': 'WARNING   No back button set: '
+                           'any button cancels the download. Set it in '
+                           'Settings > Back button.',
     },
 }
 IDIOMAS = [('pt-BR', 'Português'), ('en', 'English')]
@@ -525,19 +550,40 @@ def ler_botoes_voltar(caminho=None):
     return botoes
 
 
+def ler_voltar_config(cfg=None):
+    """The back button saved in config.json, or None if not set/invalid.
+
+    Format: {"tipo": "botao", "id": 1} for a joystick button, or
+    {"tipo": "tecla", "id": 98} for a keyboard key (pygame key code).
+    It is set in Settings > Back button, by pressing the button once."""
+    cfg = CONFIG if cfg is None else cfg
+    v = cfg.get('voltar')
+    if not isinstance(v, dict) or v.get('tipo') not in ('botao', 'tecla'):
+        return None
+    try:
+        ident = int(v.get('id'))
+    except (TypeError, ValueError):
+        return None
+    return {'tipo': v['tipo'], 'id': ident}
+
+
 # ---------------------------------------------------------------- screen mode (pygame)
 class Tela:
     """Full screen, any controller. D-pad / stick up and down move, any button
-    confirms. The back button (action "b" in es_input.cfg) cancels a download;
-    its number is read from that file, so it works no matter which physical
-    button each person configured as back."""
+    confirms. The back button cancels a download and goes back on message
+    screens: it comes from Settings (captured once, saved in config.json)
+    or, when not set there, from the action "b" in es_input.cfg. Without
+    either, any button cancels (old behaviour)."""
 
     def __init__(self, pg):
         self.pg = pg
         pg.init()
         pg.joystick.init()
         self.controles = [pg.joystick.Joystick(i) for i in range(pg.joystick.get_count())]
-        self.botoes_voltar = ler_botoes_voltar()
+        self.botoes_voltar = set()
+        self.tecla_voltar = None
+        self.voltar_config = None
+        self.aplicar_voltar()
         info = pg.display.Info()
         tam = (info.current_w, info.current_h) if info.current_w > 0 else (1280, 720)
         janela = os.environ.get('CAPAS_JANELA')
@@ -549,17 +595,64 @@ class Tela:
         self.f_peq = pg.font.Font(None, int(self.h * 0.042))
         self.eixo_livre = True
 
+    def aplicar_voltar(self):
+        """(Re-)reads the back button: config.json wins, then es_input.cfg.
+        A captured key sets tecla_voltar; a captured button (or the file)
+        sets botoes_voltar. Neither means the back button is unknown."""
+        self.voltar_config = ler_voltar_config()
+        if self.voltar_config is not None:
+            if self.voltar_config['tipo'] == 'botao':
+                self.botoes_voltar = {self.voltar_config['id']}
+                self.tecla_voltar = None
+            else:
+                self.botoes_voltar = set()
+                self.tecla_voltar = self.voltar_config['id']
+        else:
+            self.botoes_voltar = ler_botoes_voltar()
+            self.tecla_voltar = None
+
+    def tem_botao_voltar(self):
+        return self.tecla_voltar is not None or bool(self.botoes_voltar)
+
+    def capturar_voltar(self):
+        """Waits for one press of the back button and returns it as
+        {'tipo': 'botao'|'tecla', 'id': int}, or None if cancelled (Esc).
+        D-pad / stick moves and the arrow keys are ignored here."""
+        pg = self.pg
+        pg.event.clear()
+        while True:
+            y = self.fundo(False)
+            y = self.texto(T['voltar_capturar'], y)
+            self.texto(T['voltar_capturar_esc'], y, self.f_peq, (160, 160, 160))
+            pg.display.flip()
+            for e in pg.event.get():
+                if e.type == pg.QUIT:
+                    return None
+                if e.type == pg.KEYDOWN:
+                    if e.key == pg.K_ESCAPE:
+                        return None
+                    if e.key in (pg.K_UP, pg.K_DOWN):
+                        continue
+                    return {'tipo': 'tecla', 'id': int(e.key)}
+                if e.type == pg.JOYBUTTONDOWN:
+                    return {'tipo': 'botao', 'id': int(e.button)}
+            pg.time.wait(30)
+
     def eventos(self):
         """'cima', 'baixo', 'ok', 'voltar' or 'sair', for each event waiting.
-        'voltar' is the back button (action "b" in es_input.cfg); every other
-        controller button is 'ok'."""
+        'voltar' is the back button: the key captured in Settings, the
+        joystick button captured there, or the action "b" in es_input.cfg.
+        Every other controller button or key is 'ok'."""
         pg = self.pg
         saida = []
         for e in pg.event.get():
             if e.type == pg.QUIT:
                 saida.append('sair')
             elif e.type == pg.KEYDOWN:
-                saida.append({pg.K_UP: 'cima', pg.K_DOWN: 'baixo', pg.K_ESCAPE: 'sair'}.get(e.key, 'ok'))
+                if e.key == self.tecla_voltar:
+                    saida.append('voltar')
+                else:
+                    saida.append({pg.K_UP: 'cima', pg.K_DOWN: 'baixo', pg.K_ESCAPE: 'sair'}.get(e.key, 'ok'))
             elif e.type == pg.JOYBUTTONDOWN:
                 saida.append('voltar' if e.button in self.botoes_voltar else 'ok')
             elif e.type == pg.JOYHATMOTION and e.value[1]:
@@ -621,9 +714,14 @@ class Tela:
             y = self.fundo(False)
             for t in linhas:
                 y = self.texto(t, y, self.f_peq if len(t) > 60 else self.f)
-            self.texto(T['botao'], int(self.h * 0.88), self.f_peq, (130, 130, 130))
+            if self.tem_botao_voltar():
+                self.texto(T['voltar_msg'], int(self.h * 0.88), self.f_peq, (130, 130, 130))
+                avancar = ('voltar', 'sair')
+            else:
+                self.texto(T['botao'], int(self.h * 0.88), self.f_peq, (130, 130, 130))
+                avancar = ('ok', 'voltar', 'sair')
             self.pg.display.flip()
-            if any(ev in ('ok', 'voltar', 'sair') for ev in self.eventos()):
+            if any(ev in avancar for ev in self.eventos()):
                 return
             self.pg.time.wait(30)
 
@@ -637,27 +735,47 @@ class Tela:
                               (x0, y + 20, max(alt, larg * feitos // total), alt), border_radius=alt // 2)
         if aviso:
             self.texto(aviso, y + 40 + alt, self.f_peq, (220, 180, 90))
-        self.texto(T['cancelar'] if self.botoes_voltar else T['cancelar_qualquer'],
+        self.texto(T['cancelar'] if self.tem_botao_voltar() else T['cancelar_qualquer'],
                    int(self.h * 0.88), self.f_peq, (130, 130, 130))
         self.pg.display.flip()
 
 
+def descricao_voltar(tela):
+    """Text for the settings screen: which back button is in use, if any."""
+    if tela.tecla_voltar is not None:
+        return T['voltar_tecla_n'].format(nome=tela.pg.key.name(tela.tecla_voltar))
+    if tela.botoes_voltar:
+        ids = sorted(tela.botoes_voltar)
+        if len(ids) == 1:
+            return T['voltar_botao_n'].format(id=ids[0])
+        return T['voltar_botoes_n'].format(ids=', '.join(str(i) for i in ids))
+    return T['voltar_nao_definido']
+
+
 def configuracoes(tela):
-    """Settings screen: language selection, saved in config.json."""
+    """Settings screen: language and back-button selection, saved in config.json."""
     while True:
         nome_idioma = dict(IDIOMAS).get(IDIOMA_ATUAL, IDIOMA_ATUAL)
-        escolha = tela.menu([T['idioma'], T['voltar']],
-                            [T['idioma_atual'].format(idioma=nome_idioma)])
-        if escolha == 1:
+        escolha = tela.menu([T['idioma'], T['botao_voltar'], T['voltar']],
+                            [T['idioma_atual'].format(idioma=nome_idioma),
+                             T['voltar_atual'].format(botao=descricao_voltar(tela))])
+        if escolha == 2:
             return
-        opcoes = [(nome + (' ✓' if codigo == IDIOMA_ATUAL else ''))
-                  for codigo, nome in IDIOMAS]
-        opcoes.append(T['voltar'])
-        sel = tela.menu(opcoes)
-        if sel < len(IDIOMAS):
-            CONFIG['idioma'] = IDIOMAS[sel][0]
+        if escolha == 0:
+            opcoes = [(nome + (' ✓' if codigo == IDIOMA_ATUAL else ''))
+                      for codigo, nome in IDIOMAS]
+            opcoes.append(T['voltar'])
+            sel = tela.menu(opcoes)
+            if sel < len(IDIOMAS):
+                CONFIG['idioma'] = IDIOMAS[sel][0]
+                gravar_config(CONFIG)
+                definir_idioma(IDIOMAS[sel][0])
+            continue
+        capturado = tela.capturar_voltar()
+        if capturado is not None:
+            CONFIG['voltar'] = capturado
             gravar_config(CONFIG)
-            definir_idioma(IDIOMAS[sel][0])
+            tela.aplicar_voltar()
 
 
 def modo_tela(pg):
@@ -705,7 +823,7 @@ def modo_tela(pg):
         except urllib.error.URLError:
             tela.mensagem([T['sem_rede']])
             continue
-        if not tela.botoes_voltar:
+        if not tela.tem_botao_voltar():
             linhas.append(T['aviso_sem_botao'])
         escrever_relatorio(cont, linhas, simular)
         topo = T['cancelado'] if parado else (T['fim_sim'] if simular else T['fim'])
