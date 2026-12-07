@@ -41,6 +41,11 @@ How it works
     and fall back to the recommended cover if it is gone.
   - Games iiDB is not sure about ("needs_choice") or does not know
     ("not_found") are left alone and listed in relatorio.txt.
+  - CoverSwap image: Settings > Imagem do CoverSwap picks the
+    rectangular cover (600x800) or the square one (800x800, like the
+    iiDB images) shown for CoverSwap itself in Ports; the choice is
+    saved in config.json and applied at once (the marquee is kept
+    too). The image masters live next to coverswap.py.
   - Updating: main menu > Atualizar CoverSwap checks the latest GitHub
     release (numbered versions, vX.Y.Z); when there is a newer one it
     downloads the release, replaces coverswap.py and the ports files
@@ -79,7 +84,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.0.0'
+VERSAO = '1.0.1'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'chave.txt')
@@ -95,6 +100,24 @@ LOTE = 25                 # most lookups per batch (API limit)
 PAUSA = 0.3               # seconds between batches, to stay well under the limits
 LADO_MAX = 1000           # covers larger than this (pixels) are scaled down
 ORIGINAIS = '.originais-coverswap'
+# The CoverSwap image shown for the app itself in Ports: the
+# rectangular cover (600x800, the default) or the square one (800x800,
+# like the iiDB images). Settings > Imagem do CoverSwap picks one,
+# saved in config.json. The masters live next to coverswap.py (the
+# installer and the in-app updater put them there); applying one
+# copies it over roms/ports/images/CoverSwap-thumb.png, the file
+# <image> and <thumbnail> already point to — gamelist.xml is never
+# edited.
+IMAGEM_RETANGULAR = 'retangular'
+IMAGEM_QUADRADA = 'quadrada'
+IMAGENS_APP = ('images/CoverSwap-thumb.png',
+               'images/CoverSwap-thumb-quadrado.png',
+               'images/CoverSwap-marquee.png')
+ARQ_CAPA_RET = os.path.join(PASTA, 'CoverSwap-thumb.png')
+ARQ_CAPA_QUAD = os.path.join(PASTA, 'CoverSwap-thumb-quadrado.png')
+ARQ_MARQUEE_APP = os.path.join(PASTA, 'CoverSwap-marquee.png')
+IMAGEM_THUMB = os.path.join(ROMS, 'ports', 'images', 'CoverSwap-thumb.png')
+IMAGEM_MARQUEE = os.path.join(ROMS, 'ports', 'images', 'CoverSwap-marquee.png')
 NAO_ACHADO_DIAS = 30      # "not_found" games are not asked again for this long
 IGNORAR = {'ports', 'pygame', 'imageviewer', 'recordings', 'library', 'tools', 'emulators', 'mpv'}
 
@@ -162,6 +185,14 @@ TRADUCOES = {
         'voltar_nao_definido': 'não definido (qualquer botão cancela)',
         'molduras': 'Molduras',
         'molduras_atual': 'Molduras: {estado}',
+        'imagem_coverswap': 'Imagem do CoverSwap',
+        'imagem_coverswap_atual': 'Imagem do CoverSwap: {formato}',
+        'retangular': 'Retangular',
+        'quadrada': 'Quadrada',
+        'imagem_coverswap_ok': 'Imagem do CoverSwap alterada para {formato}.',
+        'imagem_coverswap_atualizar': 'Atualize as listas de jogos no EmulationStation para ver a mudança.',
+        'imagem_coverswap_sem_arquivos': 'Arquivos de imagem não encontrados. Reinstale pelo Install.CoverSwap.sh.',
+        'imagem_coverswap_erro': 'Não foi possível aplicar a imagem. Tente de novo.',
         'ligado': 'Ligado',
         'desligado': 'Desligado',
         'rel_moldura': 'MOLDURA',
@@ -271,6 +302,14 @@ TRADUCOES = {
         'voltar_nao_definido': 'not set (any button cancels)',
         'molduras': 'Frames',
         'molduras_atual': 'Frames: {estado}',
+        'imagem_coverswap': 'CoverSwap image',
+        'imagem_coverswap_atual': 'CoverSwap image: {formato}',
+        'retangular': 'Rectangular',
+        'quadrada': 'Square',
+        'imagem_coverswap_ok': 'CoverSwap image changed to {formato}.',
+        'imagem_coverswap_atualizar': 'Update the game lists in EmulationStation to see the change.',
+        'imagem_coverswap_sem_arquivos': 'Image files not found. Reinstall with Install.CoverSwap.sh.',
+        'imagem_coverswap_erro': 'Could not apply the image. Try again.',
         'ligado': 'On',
         'desligado': 'Off',
         'rel_moldura': 'FRAME',
@@ -400,6 +439,34 @@ definir_idioma(CONFIG.get('idioma', IDIOMA_PADRAO))
 def molduras_ligadas():
     """Frames on by default; Settings > Molduras switches them off."""
     return bool(CONFIG.get('molduras', True))
+
+
+def imagem_coverswap():
+    """The chosen CoverSwap image: 'retangular' (default) or 'quadrada'."""
+    escolha = CONFIG.get('imagem_coverswap', IMAGEM_RETANGULAR)
+    if escolha not in (IMAGEM_RETANGULAR, IMAGEM_QUADRADA):
+        return IMAGEM_RETANGULAR
+    return escolha
+
+
+def aplicar_imagem_coverswap(escolha):
+    """Applies the chosen CoverSwap image: copies its master over
+    roms/ports/images/CoverSwap-thumb.png (the file <image> and
+    <thumbnail> already point to) and makes sure the marquee is there
+    too. Never touches gamelist.xml. Returns 'ok', 'sem_arquivos'
+    (the masters are missing — an install from before they existed)
+    or 'erro'."""
+    origem = ARQ_CAPA_QUAD if escolha == IMAGEM_QUADRADA else ARQ_CAPA_RET
+    if not os.path.isfile(origem) or not os.path.isfile(ARQ_MARQUEE_APP):
+        return 'sem_arquivos'
+    try:
+        os.makedirs(os.path.dirname(IMAGEM_THUMB), exist_ok=True)
+        shutil.copy2(origem, IMAGEM_THUMB)
+        if not os.path.isfile(IMAGEM_MARQUEE):
+            shutil.copy2(ARQ_MARQUEE_APP, IMAGEM_MARQUEE)
+    except OSError:
+        return 'erro'
+    return 'ok'
 
 
 # ---------------------------------------------------------------- iiDB API
@@ -953,10 +1020,11 @@ def consultar_release(abrir=None):
 
 def aplicar_atualizacao(dados, tag):
     """Replaces coverswap.py and the CoverSwap files in ports/ with the
-    ones from the release tarball (bytes). Returns the new version
-    string. Never touches gamelist.xml, chave.txt, config.json,
-    cache.json, molduras/ or the originals. The tarball's own VERSAO
-    must match the release tag; anything else raises ValueError."""
+    ones from the release tarball (bytes), and puts the app's own
+    images next to coverswap.py too. Returns the new version string.
+    Never touches gamelist.xml, chave.txt, config.json, cache.json,
+    molduras/ or the originals. The tarball's own VERSAO must match
+    the release tag; anything else raises ValueError."""
     nova = analisar_versao(tag)
     if nova is None:
         raise ValueError('tag inválida')
@@ -1002,14 +1070,23 @@ def aplicar_atualizacao(dados, tag):
             rel = '/'.join(partes[partes.index('ports') + 1:])
             if not rel or rel == 'gamelist.xml' or '..' in partes:
                 continue
+            dados_m = tar.extractfile(m).read()
             destino = os.path.join(ROMS, 'ports', *rel.split('/'))
             os.makedirs(os.path.dirname(destino), exist_ok=True)
             temp = destino + '.novo'
             with open(temp, 'wb') as f:
-                f.write(tar.extractfile(m).read())
+                f.write(dados_m)
             os.replace(temp, destino)
             if rel == 'CoverSwap.sh':
                 os.chmod(destino, 0o755)
+            # The app's own images also live next to coverswap.py, so
+            # Settings > Imagem do CoverSwap can apply them.
+            if rel in IMAGENS_APP:
+                destino_app = os.path.join(PASTA, os.path.basename(rel))
+                temp_app = destino_app + '.novo'
+                with open(temp_app, 'wb') as f:
+                    f.write(dados_m)
+                os.replace(temp_app, destino_app)
     return formatar_versao(nova)
 
 
@@ -1805,16 +1882,20 @@ def descricao_voltar(tela):
 
 
 def configuracoes(tela):
-    """Settings screen: language, back button and frames, saved in config.json."""
+    """Settings screen: language, back button, frames and the CoverSwap
+    image, saved in config.json."""
     while True:
         nome_idioma = dict(IDIOMAS).get(IDIOMA_ATUAL, IDIOMA_ATUAL)
         estado_moldura = T['ligado'] if molduras_ligadas() else T['desligado']
-        escolha = tela.menu([T['idioma'], T['botao_voltar'], T['molduras'], T['voltar']],
+        formato = T[imagem_coverswap()]
+        escolha = tela.menu([T['idioma'], T['botao_voltar'], T['molduras'],
+                             T['imagem_coverswap'], T['voltar']],
                             [T['idioma_atual'].format(idioma=nome_idioma),
                              T['voltar_atual'].format(botao=descricao_voltar(tela)),
-                             T['molduras_atual'].format(estado=estado_moldura)],
-                            icones=['idioma', 'botao_voltar', 'molduras', 'voltar'])
-        if escolha == 3:
+                             T['molduras_atual'].format(estado=estado_moldura),
+                             T['imagem_coverswap_atual'].format(formato=formato)],
+                            icones=['idioma', 'botao_voltar', 'molduras', 'imagem', 'voltar'])
+        if escolha == 4:
             return
         if escolha == 0:
             opcoes = [(nome + (' ✓' if codigo == IDIOMA_ATUAL else ''))
@@ -1829,6 +1910,24 @@ def configuracoes(tela):
         if escolha == 2:
             CONFIG['molduras'] = not molduras_ligadas()
             gravar_config(CONFIG)
+            continue
+        if escolha == 3:
+            opcoes = [(T[codigo] + (' ✓' if codigo == imagem_coverswap() else ''))
+                      for codigo in (IMAGEM_RETANGULAR, IMAGEM_QUADRADA)]
+            opcoes.append(T['voltar'])
+            sel = tela.menu(opcoes, icones=[None, None, 'voltar'])
+            if sel < 2:
+                escolha_img = (IMAGEM_RETANGULAR, IMAGEM_QUADRADA)[sel]
+                resultado = aplicar_imagem_coverswap(escolha_img)
+                if resultado == 'ok':
+                    CONFIG['imagem_coverswap'] = escolha_img
+                    gravar_config(CONFIG)
+                    tela.mensagem([T['imagem_coverswap_ok'].format(formato=T[escolha_img]),
+                                   T['imagem_coverswap_atualizar']])
+                elif resultado == 'sem_arquivos':
+                    tela.mensagem([T['imagem_coverswap_sem_arquivos']])
+                else:
+                    tela.mensagem([T['imagem_coverswap_erro']])
             continue
         capturado = tela.capturar_voltar()
         if capturado is not None:
