@@ -41,6 +41,11 @@ How it works
     and fall back to the recommended cover if it is gone.
   - Games iiDB is not sure about ("needs_choice") or does not know
     ("not_found") are left alone and listed in relatorio.txt.
+  - Updating: main menu > Atualizar CoverSwap checks the latest GitHub
+    release (numbered versions, vX.Y.Z); when there is a newer one it
+    downloads the release, replaces coverswap.py and the ports files
+    (never the key, settings, cache, frames, originals or gamelist.xml)
+    and restarts the app. The current version shows under the title.
   - Screen: dark Apple-style — near-black background, big title with
     a green subtitle, rounded menu cards (the selected one in blue),
     simple icons, and the cover of the game being processed next to
@@ -68,12 +73,13 @@ import os
 os.environ.setdefault('PYGAME_HIDE_SUPPORT_PROMPT', '1')
 import shutil
 import sys
+import tarfile
 import time
 import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.0'
+VERSAO = '1.0.0'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'chave.txt')
@@ -231,6 +237,20 @@ TRADUCOES = {
         'ast_testar': 'Testar conexão',
         'ast_pronto': 'Pronto! A chave funciona.',
         'ast_passo': 'Passo {i} de 3',
+        'atualizar': 'Atualizar CoverSwap',
+        'versao_atual': 'Versão {versao}',
+        'atual_verificando': 'Verificando atualizações...',
+        'atual_sem_rede': 'Sem conexão. Confira o Wi-Fi.',
+        'atual_erro': 'Não foi possível verificar. Tente de novo mais tarde.',
+        'atual_ja': 'Você já está na versão mais recente ({versao}).',
+        'atual_nova': 'Nova versão disponível: {versao}',
+        'atual_confirmar': 'Atualizar para a versão {versao}?',
+        'atual_novidades': 'Novidades:',
+        'atual_sim': 'Sim, atualizar',
+        'atual_baixando': 'Baixando a atualização...',
+        'atual_erro_baixar': 'Não foi possível baixar a atualização. Tente de novo mais tarde.',
+        'atual_ok': 'Atualizado para a versão {versao}! O CoverSwap vai reiniciar.',
+        'atual_reiniciar': 'Não foi possível reiniciar sozinho. Feche e abra o CoverSwap novamente.',
     },
     'en': {
         'titulo': 'CoverSwap',
@@ -326,6 +346,20 @@ TRADUCOES = {
         'ast_testar': 'Test connection',
         'ast_pronto': 'Done! The key works.',
         'ast_passo': 'Step {i} of 3',
+        'atualizar': 'Update CoverSwap',
+        'versao_atual': 'Version {versao}',
+        'atual_verificando': 'Checking for updates...',
+        'atual_sem_rede': 'No connection. Check the Wi-Fi.',
+        'atual_erro': 'Could not check for updates. Try again later.',
+        'atual_ja': 'You already have the latest version ({versao}).',
+        'atual_nova': 'New version available: {versao}',
+        'atual_confirmar': 'Update to version {versao}?',
+        'atual_novidades': "What's new:",
+        'atual_sim': 'Yes, update',
+        'atual_baixando': 'Downloading the update...',
+        'atual_erro_baixar': 'Could not download the update. Try again later.',
+        'atual_ok': 'Updated to version {versao}! CoverSwap will restart.',
+        'atual_reiniciar': 'Could not restart by itself. Close and open CoverSwap again.',
     },
 }
 IDIOMAS = [('pt-BR', 'Português'), ('en', 'English')]
@@ -856,6 +890,191 @@ def ler_chave():
         return ''
 
 
+# ---------------------------------------------------------------- update (GitHub releases)
+# Numbered versions (vX.Y.Z): the app checks the latest release on
+# GitHub, and when there is a newer one it downloads the release
+# tarball, replaces coverswap.py and the CoverSwap files in ports/
+# (never gamelist.xml, chave.txt, config.json, cache.json, molduras/
+# or the originals) and restarts itself. Cutting a release is in the
+# README; the first one, v1.0.0, is created after this lands on main.
+GITHUB_API_RELEASE = 'https://api.github.com/repos/NunoWired/coverswap/releases/latest'
+GITHUB_TARBALL = 'https://codeload.github.com/NunoWired/coverswap/tar.gz/refs/tags/{tag}'
+
+
+def analisar_versao(texto):
+    """'v1.2.3' or '1.2' -> (1, 2, 3); anything that is not a plain
+    dotted number -> None (a tag like that is never an update)."""
+    if not isinstance(texto, str):
+        return None
+    texto = texto.strip()
+    if texto[:1] in ('v', 'V'):
+        texto = texto[1:]
+    partes = texto.split('.')
+    if not 1 <= len(partes) <= 3:
+        return None
+    try:
+        numeros = tuple(int(p) for p in partes)
+    except ValueError:
+        return None
+    if any(n < 0 for n in numeros):
+        return None
+    return numeros + (0,) * (3 - len(numeros))
+
+
+def comparar_versoes(a, b):
+    """-1 when a < b, 0 when equal, 1 when a > b (number tuples, padded)."""
+    n = max(len(a), len(b))
+    a = a + (0,) * (n - len(a))
+    b = b + (0,) * (n - len(b))
+    return (a > b) - (a < b)
+
+
+def formatar_versao(tupla):
+    return '.'.join(str(n) for n in tupla)
+
+
+def consultar_release(abrir=None):
+    """The latest GitHub release: {'tag': 'v1.1.0', 'notas': '...'}.
+    Raises URLError when there is no connection, ValueError when the
+    answer is not usable (HTTP error or no tag_name)."""
+    abrir = abrir or urllib.request.urlopen
+    req = urllib.request.Request(
+        GITHUB_API_RELEASE,
+        headers={'User-Agent': AGENTE, 'Accept': 'application/vnd.github+json'})
+    try:
+        with abrir(req, timeout=10) as r:
+            dados = json.loads(r.read().decode('utf-8'))
+    except urllib.error.HTTPError as e:
+        raise ValueError(f'GitHub: HTTP {e.code}') from e
+    if not isinstance(dados, dict) or not dados.get('tag_name'):
+        raise ValueError('GitHub: resposta sem tag_name')
+    return {'tag': str(dados['tag_name']), 'notas': str(dados.get('body') or '')}
+
+
+def aplicar_atualizacao(dados, tag):
+    """Replaces coverswap.py and the CoverSwap files in ports/ with the
+    ones from the release tarball (bytes). Returns the new version
+    string. Never touches gamelist.xml, chave.txt, config.json,
+    cache.json, molduras/ or the originals. The tarball's own VERSAO
+    must match the release tag; anything else raises ValueError."""
+    nova = analisar_versao(tag)
+    if nova is None:
+        raise ValueError('tag inválida')
+    try:
+        tar = tarfile.open(fileobj=io.BytesIO(dados), mode='r:gz')
+    except Exception as e:
+        raise ValueError('pacote inválido') from e
+    with tar:
+        membros = [m for m in tar.getmembers() if m.isfile()]
+        arq_py = None
+        for m in membros:
+            if m.name == 'coverswap.py' or m.name.endswith('/coverswap.py'):
+                arq_py = m
+                break
+        if arq_py is None:
+            raise ValueError('pacote sem coverswap.py')
+        novo_py = tar.extractfile(arq_py).read()
+        if not novo_py or b'VERSAO' not in novo_py:
+            raise ValueError('coverswap.py inválido')
+        versao_tar = None
+        for linha in novo_py.decode('utf-8', 'replace').splitlines():
+            linha = linha.strip()
+            if linha.startswith('VERSAO'):
+                try:
+                    versao_tar = analisar_versao(
+                        linha.split('=', 1)[1].strip().strip('\'"'))
+                except (IndexError, ValueError):
+                    versao_tar = None
+                break
+        if versao_tar != nova:
+            raise ValueError('a versão do pacote não é a da release')
+        caminho_py = os.path.join(PASTA, 'coverswap.py')
+        temp_py = caminho_py + '.novo'
+        with open(temp_py, 'wb') as f:
+            f.write(novo_py)
+        if os.path.isfile(caminho_py):
+            shutil.copy2(caminho_py, caminho_py + '.bak')
+        os.replace(temp_py, caminho_py)
+        for m in membros:
+            partes = m.name.split('/')
+            if 'ports' not in partes:
+                continue
+            rel = '/'.join(partes[partes.index('ports') + 1:])
+            if not rel or rel == 'gamelist.xml' or '..' in partes:
+                continue
+            destino = os.path.join(ROMS, 'ports', *rel.split('/'))
+            os.makedirs(os.path.dirname(destino), exist_ok=True)
+            temp = destino + '.novo'
+            with open(temp, 'wb') as f:
+                f.write(tar.extractfile(m).read())
+            os.replace(temp, destino)
+            if rel == 'CoverSwap.sh':
+                os.chmod(destino, 0o755)
+    return formatar_versao(nova)
+
+
+def reiniciar(executar=None):
+    """Starts the app again, so the new coverswap.py loads. On success
+    this never returns; returns False when the restart failed (the
+    caller then tells the user to reopen the app by hand)."""
+    executar = executar or os.execv
+    try:
+        executar(sys.executable,
+                 [sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
+    except Exception:
+        return False
+    return True
+
+
+def atualizar(tela):
+    """Main menu > Atualizar CoverSwap: checks the latest GitHub
+    release, and when there is a newer one, downloads the tag tarball,
+    replaces coverswap.py and the ports files and restarts the app.
+    Text mode has no update option (it has no menu)."""
+    tela.progresso(T['atual_verificando'], 0, 0)
+    try:
+        release = consultar_release()
+    except urllib.error.URLError:
+        tela.mensagem([T['atual_sem_rede']])
+        return
+    except Exception:  # noqa: BLE001 - bad answer: show it plainly
+        tela.mensagem([T['atual_erro']])
+        return
+    nova = analisar_versao(release['tag'])
+    atual = analisar_versao(VERSAO)
+    if nova is None:
+        # A tag that is not a plain number is not an update.
+        tela.mensagem([T['atual_erro']])
+        return
+    if comparar_versoes(nova, atual) <= 0:
+        tela.mensagem([T['atual_ja'].format(versao=VERSAO)])
+        return
+    versao_nova = formatar_versao(nova)
+    linhas = [T['atual_nova'].format(versao=versao_nova),
+             T['atual_confirmar'].format(versao=versao_nova)]
+    notas = [l.strip() for l in release['notas'].splitlines() if l.strip()][:4]
+    if notas:
+        linhas.append(T['atual_novidades'])
+        linhas += [tela._corta(l, tela.f_peq, int(tela.w * 0.9)) for l in notas]
+    if tela.menu([T['atual_sim'], T['nao']], linhas,
+                 icones=['atualizar', 'voltar']) != 0:
+        return
+    tela.progresso(T['atual_baixando'], 0, 0)
+    try:
+        dados = baixar(GITHUB_TARBALL.format(tag=release['tag']))
+    except Exception:  # noqa: BLE001 - network/download: plain message
+        tela.mensagem([T['atual_erro_baixar']])
+        return
+    try:
+        versao_nova = aplicar_atualizacao(dados, release['tag'])
+    except Exception as e:  # noqa: BLE001 - bad package: show it plainly
+        tela.mensagem([f"{T['rel_erro']}  {e}"])
+        return
+    tela.mensagem([T['atual_ok'].format(versao=versao_nova)])
+    if not reiniciar():
+        tela.mensagem([T['atual_reiniciar']])
+
+
 # ---------------------------------------------------------------- text mode (SSH)
 def modo_texto(args):
     if '--desfazer' in args:
@@ -1181,6 +1400,15 @@ class Tela:
             pg.draw.lines(self.tela, cor, False,
                           [(x, y + s // 2), (x + s // 3, y + s * 3 // 4),
                            (x + s, y + s // 8)], g + 1)
+        elif tipo == 'atualizar':
+            # download: arrow down into a tray
+            pg.draw.line(self.tela, cor, (x + s // 2, y + s // 8),
+                         (x + s // 2, y + s * 5 // 8), g)
+            pg.draw.polygon(self.tela, cor, [(x + s // 4, y + s * 7 // 16),
+                                             (x + s * 3 // 4, y + s * 7 // 16),
+                                             (x + s // 2, y + s * 11 // 16)])
+            pg.draw.line(self.tela, cor, (x + s // 8, y + s * 3 // 4),
+                         (x + s * 7 // 8, y + s * 3 // 4), g)
         else:
             pg.draw.circle(self.tela, cor, (x + s // 2, y + s // 2), s // 4)
 
@@ -1841,12 +2069,17 @@ def modo_tela(pg):
 
     while True:
         escolha = tela.menu([T['trocar'], T['simular'], T['desfazer'], T['escolher_sistemas'],
-                             T['escolher_moldura'], T['escolher_imagem'], T['config'], T['sair']],
+                             T['escolher_moldura'], T['escolher_imagem'], T['config'],
+                             T['atualizar'], T['sair']],
+                            [T['versao_atual'].format(versao=VERSAO)],
                             icones=['trocar', 'simular', 'desfazer', 'sistemas',
-                                    'moldura', 'imagem', 'config', 'sair'],
+                                    'moldura', 'imagem', 'config', 'atualizar', 'sair'],
                             painel=True)
-        if escolha == 7:
+        if escolha == 8:
             break
+        if escolha == 7:
+            atualizar(tela)
+            continue
         if escolha == 6:
             configuracoes(tela)
             continue
