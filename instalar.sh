@@ -336,6 +336,17 @@ install_file "$SRC/ports/images/CoverSwap-marquee.png" "$PORTS_DIR/images/CoverS
 install_file "$SRC/ports/images/CoverSwap-thumb.png" "$APP_DIR/CoverSwap-thumb.png"
 install_file "$SRC/ports/images/CoverSwap-thumb-quadrado.png" "$APP_DIR/CoverSwap-thumb-quadrado.png"
 install_file "$SRC/ports/images/CoverSwap-marquee.png" "$APP_DIR/CoverSwap-marquee.png"
+# Keep the CoverSwap image the user chose: installing overwrites
+# roms/ports/images/CoverSwap-thumb.png with the rectangular master,
+# so when config.json says 'quadrada', put the square one back.
+# A fresh install has no config.json and keeps the rectangular one.
+if [ -f "$APP_DIR/config.json" ] \
+    && grep -q '"imagem_coverswap"[[:space:]]*:[[:space:]]*"quadrada"' \
+        "$APP_DIR/config.json" 2>/dev/null \
+    && [ -f "$APP_DIR/CoverSwap-thumb-quadrado.png" ]; then
+    cp "$APP_DIR/CoverSwap-thumb-quadrado.png" "$PORTS_DIR/images/CoverSwap-thumb.png"
+    echo "Kept the square CoverSwap image (from config.json)."
+fi
 
 # 6. Ports gamelist: copy it when there is none, merge the CoverSwap game
 #    into it when there is one (never replace the whole file).

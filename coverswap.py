@@ -99,7 +99,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.4'
+VERSAO = '1.2.5'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -2020,10 +2020,13 @@ def consultar_release(abrir=None):
 def aplicar_atualizacao(dados, tag):
     """Replaces coverswap.py and the CoverSwap files in ports/ with the
     ones from the release tarball (bytes), and puts the app's own
-    images next to coverswap.py too. Returns the new version string.
-    Never touches gamelist.xml, key-iidb.txt, config.json, cache.json,
-    molduras/ or the originals. The tarball's own VERSAO must match
-    the release tag; anything else raises ValueError."""
+    images next to coverswap.py too. Then it puts back the CoverSwap
+    image chosen in Settings > Imagem do CoverSwap — the tarball's
+    rectangular thumb would otherwise replace a chosen square one.
+    Returns the new version string. Never touches gamelist.xml,
+    key-iidb.txt, config.json, cache.json, molduras/ or the
+    originals. The tarball's own VERSAO must match the release tag;
+    anything else raises ValueError."""
     nova = analisar_versao(tag)
     if nova is None:
         raise ValueError('tag inválida')
@@ -2086,6 +2089,15 @@ def aplicar_atualizacao(dados, tag):
                 with open(temp_app, 'wb') as f:
                     f.write(dados_m)
                 os.replace(temp_app, destino_app)
+    # The ports files were just replaced, including the rectangular
+    # CoverSwap-thumb.png — put back the image chosen in Settings >
+    # Imagem do CoverSwap (its master is already next to
+    # coverswap.py). Best-effort: a missing master must not fail an
+    # update that already worked.
+    try:
+        aplicar_imagem_coverswap(imagem_coverswap())
+    except Exception:  # noqa: BLE001 - update already applied
+        pass
     return formatar_versao(nova)
 
 
