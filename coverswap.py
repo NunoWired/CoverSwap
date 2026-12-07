@@ -96,7 +96,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.1'
+VERSAO = '1.2.3'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -1651,7 +1651,10 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
     None when there is no SteamGridDB key): per batch, the configured
     sources are tried in order (primary, then secondary) — SteamGridDB
     by name, one game at a time, iiDB in batches of 25. Screenshots
-    and iiSU box arts are iiDB-only (SteamGridDB has neither). Returns
+    and iiSU box arts are iiDB-only (SteamGridDB has neither). Covers
+    ('boxart') respect the per-game pick (main menu > Escolher imagem
+    do jogo), like the main batch, and get the platform border pasted
+    on top when frames are on. Returns
     (cont, linhas, parado), like processar; cont has the same keys,
     plus 'pulados'."""
     info = TIPOS[tipo]
@@ -1704,6 +1707,18 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
         pendentes.append((chave, sistema, jogo))
     total = len(pendentes)
     feitos = 0
+    # Covers get the platform border, like the main batch: the frame
+    # is downloaded once per system (only 'boxart' — the other types
+    # have no frame, and iiSU box arts have it baked in).
+    superficies, tem_moldura, aplicadas, marcas_moldura = {}, set(), set(), {}
+    if tipo == 'boxart' and molduras_ligadas() and pendentes:
+        sistemas = sorted({s for _, s, _ in pendentes})
+        superficies, tem_moldura, marcas_moldura = buscar_molduras(api, sistemas, cache, False, linhas)
+        aplicadas = set(superficies)
+        for s in sistemas:
+            linhas.append(f"{T['rel_moldura'] if s in aplicadas else T['rel_sem_moldura']}  {s}")
+        linhas.append(T['resumo_moldura'].format(com=len(aplicadas),
+                                                 sem=len(sistemas) - len(aplicadas)))
 
     def _ja_aplicado_sgdb(chave, sistema, jogo):
         """True when this game's image of this type is already the
@@ -1741,7 +1756,13 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
         res_por_chave = {}
         falha_iiddb = set()
         if alvos:
-            pedidos = [pedido_para(s, j, slots=[info['slot']]) for _, s, j in alvos]
+            # A game with a picked cover needs all its candidates, so
+            # the pick can be found among them (like the main batch).
+            pedidos = [pedido_para(s, j, slots=[info['slot']],
+                                   candidatos=6 if tipo == 'boxart'
+                                   and (cache.get(c, {}) or {}).get('imagem')
+                                   else 1)
+                       for c, s, j in alvos]
             try:
                 resultados = api.resolver(pedidos)
                 res_por_chave = {c: r for (c, _, _), r in zip(alvos, resultados)}
@@ -1806,6 +1827,19 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
                     linhas.append(f"{T['rel_sem_tipo'].format(tipo=rotulo)}  {sistema}  {jogo['nome']}")
                     continue
                 arte = artes[0]
+                if tipo == 'boxart':
+                    # The game has a picked cover (main menu > Escolher
+                    # imagem do jogo): use it when it is still among
+                    # the candidates, like the main batch does.
+                    escolha = (cache.get(chave, {}) or {}).get('imagem')
+                    if escolha:
+                        for c in artes:
+                            if f"{c.get('id')}:{c.get('revision')}" == escolha:
+                                arte = c
+                                break
+                        else:
+                            linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: "
+                                           f"{T['imagem_escolhida_falta']}")
                 marca = f"{arte['id']}:{arte['revision']}"
                 fonte = 'iiddb'
             entrada_tipo = (cache.get(chave, {}) or {}).get('tipos', {}).get(tipo, {})
@@ -1832,20 +1866,31 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
                 linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}  ({FONTE_NOME[fonte]})")
                 continue
             alvo = jogo.get(chave_campo)
+            com_moldura = tipo == 'boxart' and sistema in aplicadas
+            marca_moldura = marcas_moldura.get(sistema) if com_moldura else None
             if entrada_tipo.get('arte') == marca and os.path.exists(alvo) \
                     and (tipo != 'iisu_boxart'
-                         or cache.get(chave, {}).get('capa_tipo') == 'iisu_boxart'):
+                         or cache.get(chave, {}).get('capa_tipo') == 'iisu_boxart') \
+                    and (tipo != 'boxart'
+                         or cache.get(chave, {}).get('moldura') == marca_moldura):
                 cont['iguais'] += 1
                 continue
             try:
                 dados = baixar(arte['url'])
                 guardar_original(alvo)
                 gravar_capa(dados, alvo, arte['url'],
+                            moldura=superficies.get(sistema) if com_moldura else None,
                             lado_max=1920 if tipo == 'background' else LADO_MAX)
                 cont['trocadas'] += 1
                 _guardar_tipo(cache, chave, tipo, marca,
                               capa_tipo='iisu_boxart' if tipo == 'iisu_boxart' else None)
-                linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}  ({FONTE_NOME[fonte]})")
+                if tipo == 'boxart':
+                    # The frame mark of the thumbnail file, like the
+                    # main batch records it: a frame change is noticed
+                    # on the next run.
+                    cache[chave]['moldura'] = marca_moldura
+                linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}"
+                             f"{T['com_moldura'] if com_moldura else ''}  ({FONTE_NOME[fonte]})")
             except Exception as e:  # noqa: BLE001
                 cont['erros'] += 1
                 linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {e}")
