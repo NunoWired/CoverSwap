@@ -29,9 +29,20 @@ How it works
     is clipped to the border's shape, so its square corners do not
     stick out past the frame's rounded corners; Settings > Molduras
     switches frames off, and borders are cached in molduras/.
-  - Choosing: main menu > Escolher sistemas lists the systems with
-    games, to pick which ones to process (saved in config.json; all
-    of them when nothing is saved). Main menu > Escolher moldura
+  - Other images: main menu > Baixar imagens downloads one type at a
+    time — Covers (boxart), iiSU Box Arts (iisu_boxart, the border
+    already baked in, so no frame is downloaded or pasted), Logos
+    (logo, over the <marquee> file), Backgrounds (background, banner
+    first and hero as a fallback, over the <fanart> file) and
+    Screenshots (screenshot, over the <image> file) — and Icons
+    (icon, saved to icones/<system>/, named after the game, for
+    future theme work; Undo never touches them). Only files that
+    already exist are replaced: a game without the field (or without
+    the file) is skipped and listed in relatorio.txt, and
+    gamelist.xml is never edited.
+  - Choosing: main menu > Escolher lists the systems with games, to
+    pick which ones to process (saved in config.json; all of them
+    when nothing is saved). Main menu > Escolher > Escolher moldura
     shows the iiDB frames of a system, to pick one per system (also
     saved in config.json); without a pick, the recommended frame is used.
   - Choosing a cover: main menu > Escolher imagem do jogo picks a
@@ -84,7 +95,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.0.2'
+VERSAO = '1.1.0'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'chave.txt')
@@ -120,6 +131,33 @@ IMAGEM_THUMB = os.path.join(ROMS, 'ports', 'images', 'CoverSwap-thumb.png')
 IMAGEM_MARQUEE = os.path.join(ROMS, 'ports', 'images', 'CoverSwap-marquee.png')
 NAO_ACHADO_DIAS = 30      # "not_found" games are not asked again for this long
 IGNORAR = {'ports', 'pygame', 'imageviewer', 'recordings', 'library', 'tools', 'emulators', 'mpv'}
+
+# The image types the app can download (main menu > Baixar imagens),
+# one menu option per type. Each type maps to an iiDB slot and to the
+# gamelist.xml field whose file it replaces — always the file that is
+# already there, with the same name; gamelist.xml is never edited.
+# 'campo' is the gamelist field (None for icons: they have no field
+# and go to icones/<system>/ instead); 'chave' is the key with the
+# file's path in the game dict from ler_jogos(). 'moldura' says
+# whether the platform border is pasted on top (only covers).
+# 'rotulo' is the translation key for the menu label, 'icone' the
+# menu icon.
+TIPOS = {
+    'boxart': {'slot': 'boxart', 'campo': 'thumbnail', 'chave': 'capa', 'moldura': True,
+               'rotulo': 'tipo_capas', 'icone': 'trocar'},
+    'iisu_boxart': {'slot': 'iisu_boxart', 'campo': 'thumbnail', 'chave': 'capa', 'moldura': False,
+                    'rotulo': 'tipo_iisu', 'icone': 'moldura'},
+    'logo': {'slot': 'logo', 'campo': 'marquee', 'chave': 'marquee', 'moldura': False,
+             'rotulo': 'tipo_logos', 'icone': 'imagem'},
+    'background': {'slot': 'background', 'campo': 'fanart', 'chave': 'fanart', 'moldura': False,
+                   'rotulo': 'tipo_fundos', 'icone': 'imagem'},
+    'screenshot': {'slot': 'screenshot', 'campo': 'image', 'chave': 'image', 'moldura': False,
+                   'rotulo': 'tipo_capturas', 'icone': 'imagem'},
+    'icon': {'slot': 'icon', 'campo': None, 'chave': None, 'moldura': False,
+             'rotulo': 'tipo_icones', 'icone': 'imagem'},
+}
+ORDEM_TIPOS = ('boxart', 'iisu_boxart', 'logo', 'background', 'screenshot', 'icon')
+PASTA_ICONES = os.path.join(PASTA, 'icones')
 
 # Dark Apple-style palette (see the mockup in coverswap-mockups/):
 # near-black background, big white title with a green subtitle, frosted
@@ -169,7 +207,6 @@ TRADUCOES = {
     'pt-BR': {
         'titulo': 'CoverSwap',
         'sub': 'Troca as capas dos jogos pelas do iiDB (iisu.network)',
-        'trocar': 'Trocar todas as capas',
         'simular': 'Simular (só mostra, não troca)',
         'desfazer': 'Desfazer (voltar as originais)',
         'config': 'Configurações',
@@ -234,13 +271,26 @@ TRADUCOES = {
         'fim': 'Pronto!',
         'fim_sim': 'Simulação concluída: nada foi trocado.',
         'resumo': 'Trocadas: {trocadas}   Iguais: {iguais}   Sem capa no iiDB: {sem_capa}',
+        'resumo_tipo': '{tipo} — Baixadas: {trocadas}   Iguais: {iguais}   Sem arte no iiDB: {sem_capa}',
+        'resumo_pulados': 'Pulados (sem {campo}): {n}',
         'resumo2': 'Não encontrados: {nao_achados}   Incertos: {incertos}   Erros: {erros}',
         'relatorio': 'Detalhes em relatorio.txt. Reinicie o EmulationStation para ver as capas novas.',
-        'desfeito': 'Capas originais de volta: {n}',
+        'desfeito': 'Arquivos originais de volta: {n}',
         'cancelar_qualquer': 'Aperte qualquer botão para parar',
         'cancelado': 'Parado. O que já foi trocado continua trocado.',
         'aguarde_limite': 'Limite de pedidos do iiDB: aguardando {s} s...',
-        'confirma': 'Trocar todas as capas? (as originais ficam guardadas)',
+        'baixar_imagens': 'Baixar imagens',
+        'escolher': 'Escolher',
+        'tipo_capas': 'Capas',
+        'tipo_iisu': 'iiSU Box Arts',
+        'tipo_logos': 'Logos',
+        'tipo_fundos': 'Fundos',
+        'tipo_capturas': 'Capturas',
+        'tipo_icones': 'Ícones',
+        'confirma_tipo': 'Baixar {tipo}? (as originais ficam guardadas)',
+        'rel_pulado': 'PULADO',
+        'rel_sem_tipo': 'SEM {tipo}',
+        'sem_campo': 'sem {campo}',
         'sim': 'Sim, trocar',
         'nao': 'Não, voltar',
         'rel_erro': 'ERRO',
@@ -286,7 +336,6 @@ TRADUCOES = {
     'en': {
         'titulo': 'CoverSwap',
         'sub': 'Swaps your game covers for the iiDB ones (iisu.network)',
-        'trocar': 'Replace all covers',
         'simular': 'Simulate (preview only, no changes)',
         'desfazer': 'Undo (restore the originals)',
         'config': 'Settings',
@@ -351,13 +400,26 @@ TRADUCOES = {
         'fim': 'Done!',
         'fim_sim': 'Simulation finished: nothing was replaced.',
         'resumo': 'Replaced: {trocadas}   Unchanged: {iguais}   No cover on iiDB: {sem_capa}',
+        'resumo_tipo': '{tipo} — Downloaded: {trocadas}   Unchanged: {iguais}   No artwork on iiDB: {sem_capa}',
+        'resumo_pulados': 'Skipped (no {campo}): {n}',
         'resumo2': 'Not found: {nao_achados}   Uncertain: {incertos}   Errors: {erros}',
         'relatorio': 'Details in relatorio.txt. Restart EmulationStation to see the new covers.',
-        'desfeito': 'Original covers restored: {n}',
+        'desfeito': 'Original files restored: {n}',
         'cancelar_qualquer': 'Press any button to stop',
         'cancelado': 'Stopped. Covers already replaced stay replaced.',
         'aguarde_limite': 'iiDB request limit: waiting {s} s...',
-        'confirma': 'Replace all covers? (the originals are kept safe)',
+        'baixar_imagens': 'Download images',
+        'escolher': 'Choose',
+        'tipo_capas': 'Covers',
+        'tipo_iisu': 'iiSU Box Arts',
+        'tipo_logos': 'Logos',
+        'tipo_fundos': 'Backgrounds',
+        'tipo_capturas': 'Screenshots',
+        'tipo_icones': 'Icons',
+        'confirma_tipo': 'Download {tipo}? (the originals are kept safe)',
+        'rel_pulado': 'SKIPPED',
+        'rel_sem_tipo': 'NO {tipo}',
+        'sem_campo': 'no {campo}',
         'sim': 'Yes, replace',
         'nao': 'No, go back',
         'rel_erro': 'ERROR',
@@ -533,7 +595,12 @@ def baixar(url):
 
 # ---------------------------------------------------------------- gamelists
 def ler_jogos():
-    """[(system, rom folder, game dict)] for every game that has a <thumbnail>."""
+    """[(system, rom folder, game dict)] for every game that has at
+    least one media field (thumbnail, marquee, fanart or image). The
+    dict holds the resolved file path of each field that exists, or
+    None: 'capa' is the <thumbnail>, 'marquee' the <marquee>,
+    'fanart' the <fanart> and 'image' the <image>. gamelist.xml is
+    only read, never written."""
     jogos = []
     if not os.path.isdir(ROMS):
         return jogos
@@ -547,21 +614,29 @@ def ler_jogos():
         except ET.ParseError:
             continue
         for g in raiz.iter('game'):
-            capa = (g.findtext('thumbnail') or '').strip()
-            if not capa:
+            campos = {}
+            for campo in ('thumbnail', 'marquee', 'fanart', 'image'):
+                valor = (g.findtext(campo) or '').strip()
+                if not valor:
+                    continue
+                campos[campo] = (os.path.normpath(os.path.join(pasta, valor))
+                                 if not os.path.isabs(valor) else valor)
+            if not campos:
                 continue
-            caminho = os.path.normpath(os.path.join(pasta, capa)) if not os.path.isabs(capa) else capa
             jogos.append((sistema, pasta, {
                 'nome': (g.findtext('name') or '').strip(),
                 'md5': (g.findtext('md5') or '').strip().lower(),
                 'regiao': (g.findtext('region') or '').strip().lower(),
-                'capa': caminho,
+                'capa': campos.get('thumbnail'),
+                'marquee': campos.get('marquee'),
+                'fanart': campos.get('fanart'),
+                'image': campos.get('image'),
             }))
     return jogos
 
 
-def pedido_para(sistema, jogo, candidatos=1):
-    p = {'artwork': 'recommended', 'slots': ['boxart'], 'candidates_per_slot': candidatos,
+def pedido_para(sistema, jogo, candidatos=1, slots=('boxart',)):
+    p = {'artwork': 'recommended', 'slots': list(slots), 'candidates_per_slot': candidatos,
          'preferred_console': sistema, 'preferred_artwork_console': sistema}
     if len(jogo['md5']) == 32:
         p['identity'] = {'kind': 'md5', 'value': jogo['md5']}
@@ -574,7 +649,7 @@ def pedido_para(sistema, jogo, candidatos=1):
 
 def sistemas_com_jogos():
     """[(system, game count)] for the folders that have a gamelist with
-    at least one game with a thumbnail — the systems the app can work on."""
+    at least one game with a media field — the systems the app can work on."""
     contagem = {}
     for sistema, _, _ in ler_jogos():
         contagem[sistema] = contagem.get(sistema, 0) + 1
@@ -657,11 +732,13 @@ def colar_moldura(pg, img, moldura):
     return img
 
 
-def gravar_capa(dados, destino, url, moldura=None):
+def gravar_capa(dados, destino, url, moldura=None, lado_max=LADO_MAX):
     """Saves the downloaded image over destino, in destino's format (png/jpg).
     Uses pygame to convert and scale down; without it, only same-format files.
     With moldura (a pygame surface), the platform border is pasted over the
-    cover first; without pygame the cover is saved without a frame."""
+    cover first; without pygame the cover is saved without a frame.
+    Images wider than lado_max are scaled down (covers use LADO_MAX,
+    backgrounds use 1920 so wide fanart keeps its detail)."""
     ext = os.path.splitext(destino)[1].lower()
     temp = destino + '.novo'
     pg = _pg()
@@ -669,8 +746,8 @@ def gravar_capa(dados, destino, url, moldura=None):
         dica = os.path.splitext(url.split('?')[0])[1] or '.png'
         img = pg.image.load(io.BytesIO(dados), 'capa' + dica)
         w, h = img.get_size()
-        if max(w, h) > LADO_MAX:
-            f = LADO_MAX / max(w, h)
+        if max(w, h) > lado_max:
+            f = lado_max / max(w, h)
             novo = (max(1, round(w * f)), max(1, round(h * f)))
             try:
                 img = pg.transform.smoothscale(img, novo)
@@ -687,6 +764,61 @@ def gravar_capa(dados, destino, url, moldura=None):
     with open(temp, 'wb') as f:
         f.write(dados)
     os.replace(temp, destino)
+
+
+def _extensao_imagem(url, dados):
+    """Extension of a downloaded image, from its URL or its bytes
+    (PNG, JPEG, GIF, WebP). Icons keep their original format."""
+    ext = os.path.splitext(url.split('?')[0])[1].lower()
+    if ext in ('.png', '.jpg', '.jpeg', '.gif', '.webp'):
+        return '.jpg' if ext == '.jpeg' else ext
+    if dados.startswith(b'\x89PNG'):
+        return '.png'
+    if dados.startswith(b'\xff\xd8'):
+        return '.jpg'
+    if dados.startswith(b'GIF8'):
+        return '.gif'
+    if dados[:4] == b'RIFF' and dados[8:12] == b'WEBP':
+        return '.webp'
+    return '.png'
+
+
+def _nome_arquivo_seguro(nome):
+    """A file name safe on any system: letters, digits, space, dash,
+    underscore and dot stay; everything else becomes '_'. Falls back
+    to 'jogo' when nothing is left."""
+    seguro = ''.join(c if c.isalnum() or c in ' -_.' else '_'
+                     for c in (nome or '').strip())
+    return seguro.strip(' .') or 'jogo'
+
+
+def _caminho_icone(sistema, jogo, url, dados):
+    """Where an icon goes: icones/<system>/<game name>.<original ext>.
+    Icons have no gamelist field; they are saved for the user's future
+    theme work, and Undo never touches them."""
+    nome = _nome_arquivo_seguro(jogo['nome'] or jogo['md5'] or 'jogo')
+    return os.path.join(PASTA_ICONES, sistema,
+                        nome + _extensao_imagem(url, dados))
+
+
+def _guardar_tipo(cache, chave, tipo, marca, arquivo=None, capa_tipo=None):
+    """Records a downloaded image type in cache.json: the game's entry
+    keeps its other types (and the cover pick), only this type's mark
+    is replaced. 'arquivo' is the saved file name (icons). 'capa_tipo'
+    records which cover variant currently occupies the thumbnail file
+    ('boxart' or 'iisu_boxart'), so a later run of the other variant
+    does not mistake the file for its own."""
+    entrada = dict(cache.get(chave, {}))
+    entrada['status'] = 'matched'
+    tipos = dict(entrada.get('tipos') or {})
+    marca_tipo = {'arte': marca}
+    if arquivo:
+        marca_tipo['arquivo'] = arquivo
+    tipos[tipo] = marca_tipo
+    entrada['tipos'] = tipos
+    if capa_tipo is not None:
+        entrada['capa_tipo'] = capa_tipo
+    cache[chave] = entrada
 
 
 def guardar_original(caminho):
@@ -829,6 +961,7 @@ def processar(api, simular, progresso, parar):
     if selecionados != todos:
         sel = set(selecionados)
         jogos = [j for j in jogos if j[0] in sel]
+    jogos = [j for j in jogos if j[2].get('capa')]
     pendentes = []
     for sistema, pasta, jogo in jogos:
         chave = f"{sistema}/{jogo['md5'] or jogo['nome']}"
@@ -878,6 +1011,8 @@ def processar(api, simular, progresso, parar):
                 novo = {'status': 'not_found', 'quando': agora}
                 if cache.get(chave, {}).get('imagem'):
                     novo['imagem'] = cache[chave]['imagem']
+                if cache.get(chave, {}).get('tipos'):
+                    novo['tipos'] = cache[chave]['tipos']
                 cache[chave] = novo
                 linhas.append(f"{T['rel_nao_achado']}  {sistema}  {jogo['nome']}")
                 continue
@@ -910,7 +1045,8 @@ def processar(api, simular, progresso, parar):
             com_moldura = sistema in aplicadas
             marca_moldura = marcas_moldura.get(sistema) if com_moldura else None
             if cache.get(chave, {}).get('arte') == marca and os.path.exists(jogo['capa']) \
-                    and cache.get(chave, {}).get('moldura') == marca_moldura:
+                    and cache.get(chave, {}).get('moldura') == marca_moldura \
+                    and cache.get(chave, {}).get('capa_tipo', 'boxart') == 'boxart':
                 cont['iguais'] += 1
                 continue
             if simular:
@@ -923,9 +1059,12 @@ def processar(api, simular, progresso, parar):
                 guardar_original(jogo['capa'])
                 gravar_capa(dados, jogo['capa'], arte['url'], superficies.get(sistema))
                 cont['trocadas'] += 1
-                novo = {'status': 'matched', 'arte': marca, 'moldura': marca_moldura}
+                novo = {'status': 'matched', 'arte': marca, 'moldura': marca_moldura,
+                        'capa_tipo': 'boxart'}
                 if cache.get(chave, {}).get('imagem'):
                     novo['imagem'] = cache[chave]['imagem']
+                if cache.get(chave, {}).get('tipos'):
+                    novo['tipos'] = cache[chave]['tipos']
                 cache[chave] = novo
                 linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}"
                              f"{T['com_moldura'] if com_moldura else ''}")
@@ -940,11 +1079,159 @@ def processar(api, simular, progresso, parar):
     return cont, linhas, False
 
 
-def escrever_relatorio(cont, linhas, simular):
+def processar_tipo(api, tipo, progresso, parar):
+    """Downloads one image type for the selected systems (main menu >
+    Baixar imagens), overwriting only the file the gamelist already
+    points to — gamelist.xml is never edited. Games without the field
+    (or without the file, for logos, backgrounds and screenshots) are
+    skipped and listed in relatorio.txt. iiSU box arts get no frame:
+    the border is already baked in, so no platform border is
+    downloaded or pasted for them. Icons have no gamelist field: they
+    go to icones/<system>/, named after the game, in their original
+    format, and Undo never touches them. Returns (cont, linhas,
+    parado), like processar; cont has the same keys, plus 'pulados'."""
+    info = TIPOS[tipo]
+    campo = info['campo']
+    chave_campo = info['chave']
+    rotulo = T[info['rotulo']]
+    cont = dict(trocadas=0, iguais=0, sem_capa=0, nao_achados=0, incertos=0, erros=0, pulados=0)
+    linhas = []
+    cache = ler_cache()
+    agora = time.time()
+    jogos = ler_jogos()
+    todos = sorted({s for s, _, _ in jogos})
+    selecionados = sistemas_selecionados(todos)
+    if 'sistemas' in CONFIG and not selecionados:
+        linhas.append(T['nenhum_sistema'])
+        return cont, linhas, False
+    if selecionados != todos:
+        sel = set(selecionados)
+        jogos = [j for j in jogos if j[0] in sel]
+    elegiveis = []
+    for sistema, pasta, jogo in jogos:
+        if tipo == 'icon':
+            elegiveis.append((sistema, jogo))
+            continue
+        alvo = jogo.get(chave_campo)
+        if alvo is None or (tipo != 'iisu_boxart' and not os.path.isfile(alvo)):
+            cont['pulados'] += 1
+            linhas.append(f"{T['rel_pulado']}  {sistema}  {jogo['nome']} "
+                         f"({T['sem_campo'].format(campo=campo)})")
+            continue
+        elegiveis.append((sistema, jogo))
+    pendentes = []
+    for sistema, jogo in elegiveis:
+        chave = f"{sistema}/{jogo['md5'] or jogo['nome']}"
+        c = cache.get(chave, {})
+        if c.get('status') == 'not_found' and agora - c.get('quando', 0) < NAO_ACHADO_DIAS * 86400:
+            cont['nao_achados'] += 1
+            continue
+        pendentes.append((chave, sistema, jogo))
+    total = len(pendentes)
+    feitos = 0
+    for i in range(0, total, LOTE):
+        if parar():
+            return cont, linhas, True
+        lote = pendentes[i:i + LOTE]
+        previo = None if tipo == 'icon' else lote[0][2].get(chave_campo)
+        progresso(T['sistema'].format(sis=lote[0][1], i=feitos + 1, n=total), feitos, total,
+                  capa=(lote[0][2]['nome'], previo))
+        pedidos = [pedido_para(s, j, slots=[info['slot']]) for _, s, j in lote]
+        try:
+            resultados = api.resolver(pedidos)
+        except ErroChave:
+            raise
+        except Exception as e:  # noqa: BLE001 - network/server: report and go on
+            cont['erros'] += len(lote)
+            linhas += [f"{T['rel_erro']}  {s}  {j['nome']}: {e}" for _, s, j in lote]
+            feitos += len(lote)
+            continue
+        for (chave, sistema, jogo), res in zip(lote, resultados):
+            feitos += 1
+            if parar():
+                break
+            status = (res.get('match') or {}).get('status', res.get('status'))
+            if status == 'not_found':
+                cont['nao_achados'] += 1
+                novo = dict(cache.get(chave, {}))
+                novo.update({'status': 'not_found', 'quando': agora})
+                cache[chave] = novo
+                linhas.append(f"{T['rel_nao_achado']}  {sistema}  {jogo['nome']}")
+                continue
+            if status == 'needs_choice':
+                cont['incertos'] += 1
+                linhas.append(f"{T['rel_incerto']}  {sistema}  {jogo['nome']} ({res.get('candidate_count', '?')} {T['opcoes']})")
+                continue
+            if status != 'matched':
+                cont['erros'] += 1
+                linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {json.dumps(res)[:200]}")
+                continue
+            artes = (res.get('artwork') or {}).get(info['slot']) or []
+            if not artes:
+                cont['sem_capa'] += 1
+                linhas.append(f"{T['rel_sem_tipo'].format(tipo=rotulo)}  {sistema}  {jogo['nome']}")
+                continue
+            arte = artes[0]
+            marca = f"{arte['id']}:{arte['revision']}"
+            entrada_tipo = (cache.get(chave, {}) or {}).get('tipos', {}).get(tipo, {})
+            if tipo == 'icon':
+                arquivo = entrada_tipo.get('arquivo')
+                destino = os.path.join(PASTA_ICONES, sistema, arquivo) if arquivo else None
+                if entrada_tipo.get('arte') == marca and destino and os.path.isfile(destino):
+                    cont['iguais'] += 1
+                    continue
+                try:
+                    dados = baixar(arte['url'])
+                    destino = _caminho_icone(sistema, jogo, arte['url'], dados)
+                    os.makedirs(os.path.dirname(destino), exist_ok=True)
+                    with open(destino + '.novo', 'wb') as f:
+                        f.write(dados)
+                    os.replace(destino + '.novo', destino)
+                except Exception as e:  # noqa: BLE001
+                    cont['erros'] += 1
+                    linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {e}")
+                    continue
+                cont['trocadas'] += 1
+                _guardar_tipo(cache, chave, tipo, marca,
+                              arquivo=os.path.basename(destino))
+                linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}")
+                continue
+            alvo = jogo.get(chave_campo)
+            if entrada_tipo.get('arte') == marca and os.path.exists(alvo) \
+                    and (tipo != 'iisu_boxart'
+                         or cache.get(chave, {}).get('capa_tipo') == 'iisu_boxart'):
+                cont['iguais'] += 1
+                continue
+            try:
+                dados = baixar(arte['url'])
+                guardar_original(alvo)
+                gravar_capa(dados, alvo, arte['url'],
+                            lado_max=1920 if tipo == 'background' else LADO_MAX)
+                cont['trocadas'] += 1
+                _guardar_tipo(cache, chave, tipo, marca,
+                              capa_tipo='iisu_boxart' if tipo == 'iisu_boxart' else None)
+                linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}")
+            except Exception as e:  # noqa: BLE001
+                cont['erros'] += 1
+                linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {e}")
+        gravar_cache(cache)
+        previo = None if tipo == 'icon' else lote[-1][2].get(chave_campo)
+        progresso(T['sistema'].format(sis=lote[-1][1], i=feitos, n=total), feitos, total,
+                  capa=(lote[-1][2]['nome'], previo))
+        time.sleep(PAUSA)
+    return cont, linhas, False
+
+
+def escrever_relatorio(cont, linhas, simular, tipo=None):
+    rotulo = f" - {T[TIPOS[tipo]['rotulo']]}" if tipo else ''
     with open(ARQ_RELATORIO, 'w', encoding='utf-8') as f:
         f.write(f"CoverSwap {VERSAO} - {time.strftime('%Y-%m-%d %H:%M')}"
-                f"{T['simulacao'] if simular else ''}\n")
-        f.write(T['resumo'].format(**cont) + '\n' + T['resumo2'].format(**cont) + '\n\n')
+                f"{T['simulacao'] if simular else ''}{rotulo}\n")
+        if tipo:
+            f.write(T['resumo_tipo'].format(tipo=T[TIPOS[tipo]['rotulo']], **cont) + '\n'
+                    + T['resumo2'].format(**cont) + '\n\n')
+        else:
+            f.write(T['resumo'].format(**cont) + '\n' + T['resumo2'].format(**cont) + '\n\n')
         f.write('\n'.join(sorted(linhas)) + '\n')
         f.write('\n' + T['relatorio_rodape'] + '\n')
 
@@ -1505,6 +1792,13 @@ class Tela:
             pg.draw.polygon(self.tela, cor, [(x + s // 8, y + s // 2),
                                              (x + s * 3 // 8, y + s * 3 // 8),
                                              (x + s * 3 // 8, y + s * 5 // 8)])
+        elif tipo == 'lista':
+            # checklist: three rows, each a small box + a line
+            for k in range(3):
+                yy = y + s // 8 + k * s // 3
+                pg.draw.rect(self.tela, cor, (x, yy, s // 5, s // 5), 2, border_radius=2)
+                pg.draw.line(self.tela, cor, (x + s // 3, yy + s // 10),
+                             (x + s, yy + s // 10), g)
         elif tipo == 'sim':
             pg.draw.lines(self.tela, cor, False,
                           [(x, y + s // 2), (x + s // 3, y + s * 3 // 4),
@@ -2070,7 +2364,7 @@ def escolher_imagem(tela):
         if sel == len(opcoes) - 1:
             return
         sistema = nomes[sel]
-        jogos = [j for s, _, j in ler_jogos() if s == sistema]
+        jogos = [j for s, _, j in ler_jogos() if s == sistema and j.get('capa')]
         jogos.sort(key=lambda j: (j['nome'] or j['md5'] or '').lower())
         while True:
             cache = ler_cache()
@@ -2157,8 +2451,12 @@ def escolher_imagem(tela):
                 tela.mensagem([f"{T['rel_erro']}  {e}"])
                 continue
             marca_moldura = marcas.get(sistema) if superficies.get(sistema) is not None else None
-            cache2[chave_j] = {'status': 'matched', 'arte': marca,
-                               'moldura': marca_moldura, 'imagem': marca}
+            entrada = {'status': 'matched', 'arte': marca,
+                       'moldura': marca_moldura, 'imagem': marca,
+                       'capa_tipo': 'boxart'}
+            if cache2.get(chave_j, {}).get('tipos'):
+                entrada['tipos'] = cache2[chave_j]['tipos']
+            cache2[chave_j] = entrada
             gravar_cache(cache2)
             tela.mensagem([T['imagem_aplicada'].format(jogo=jogo['nome'] or jogo['md5'])])
 
@@ -2215,6 +2513,94 @@ def assistente(tela):
             return
 
 
+def baixar_tipo(tela, tipo):
+    """Downloads one image type (from Baixar imagens): confirm, run,
+    report. tipo is a TIPOS key; 'boxart' is the cover flow, with
+    frames and the per-game pick, as before."""
+    rotulo = T[TIPOS[tipo]['rotulo']]
+    if tela.menu([T['sim'], T['nao']], [T['confirma_tipo'].format(tipo=rotulo)],
+                 icones=['sim', 'voltar']) != 0:
+        return
+    chave = ler_chave()
+    if not chave:
+        tela.mensagem([T['sem_chave'], ARQ_CHAVE])
+        return
+    estado = {'parar': False, 'aviso': ''}
+
+    def parar():
+        if any(ev in ('voltar', 'sair') for ev in tela.eventos()):
+            estado['parar'] = True
+        return estado['parar']
+
+    def avisar(msg):
+        estado['aviso'] = msg
+
+    api = Api(chave, avisar=avisar)
+    tela.progresso(T['conectando'], 0, 0)
+    estado['parar'] = False
+    try:
+        info = api.acesso()
+        plano = T['plano'].format(tier=(info.get('tier') or {}).get('name', '?'))
+        tela.progresso(T['lendo'], 0, 0, plano)
+        if tipo == 'boxart':
+            cont, linhas, parado = processar(
+                api, False, lambda t, a, b, capa=None: tela.progresso(t, a, b, estado['aviso'] or plano, capa=capa), parar)
+        else:
+            cont, linhas, parado = processar_tipo(
+                api, tipo, lambda t, a, b, capa=None: tela.progresso(t, a, b, estado['aviso'] or plano, capa=capa), parar)
+    except ErroChave:
+        tela.mensagem([T['chave_invalida']])
+        return
+    except urllib.error.URLError:
+        tela.mensagem([T['sem_rede']])
+        return
+    if not tela.tem_botao_voltar():
+        linhas.append(T['aviso_sem_botao'])
+    escrever_relatorio(cont, linhas, False, tipo=None if tipo == 'boxart' else tipo)
+    topo = T['cancelado'] if parado else T['fim']
+    if tipo == 'boxart':
+        resumo = T['resumo'].format(**cont)
+    else:
+        resumo = T['resumo_tipo'].format(tipo=rotulo, **cont)
+    linhas_msg = [topo, resumo, T['resumo2'].format(**cont)]
+    if cont.get('pulados'):
+        linhas_msg.append(T['resumo_pulados'].format(n=cont['pulados'],
+                                                     campo=TIPOS[tipo]['campo']))
+    linhas_msg.append(T['relatorio'])
+    tela.mensagem(linhas_msg)
+
+
+def baixar_imagens(tela):
+    """Download images submenu: one option per image type, B back to
+    the main menu. Each option downloads that type for the chosen
+    systems, with progress and cancel on the back button."""
+    opcoes = [T[TIPOS[t]['rotulo']] for t in ORDEM_TIPOS] + [T['voltar']]
+    icones = [TIPOS[t]['icone'] for t in ORDEM_TIPOS] + ['voltar']
+    while True:
+        sel = tela.menu(opcoes, icones=icones)
+        if sel == len(opcoes) - 1:
+            return
+        baixar_tipo(tela, ORDEM_TIPOS[sel])
+
+
+def escolher(tela):
+    """Choose submenu: systems, frame and game image, B back to the
+    main menu. The frame and game image picks still apply only to
+    the covers (boxart)."""
+    while True:
+        sel = tela.menu([T['escolher_sistemas'], T['escolher_moldura'],
+                         T['escolher_imagem'], T['voltar']],
+                        icones=['sistemas', 'moldura', 'imagem', 'voltar'])
+        if sel == 3:
+            return
+        if sel == 0:
+            escolher_sistemas(tela)
+        elif sel == 1:
+            escolher_moldura(tela)
+        else:
+            escolher_imagem(tela)
+
+
 def modo_tela(pg):
     tela = Tela(pg)
     estado = {'parar': False, 'aviso': ''}
@@ -2228,37 +2614,30 @@ def modo_tela(pg):
         return estado['parar']
 
     while True:
-        escolha = tela.menu([T['trocar'], T['simular'], T['desfazer'], T['escolher_sistemas'],
-                             T['escolher_moldura'], T['escolher_imagem'], T['config'],
-                             T['atualizar'], T['sair']],
+        escolha = tela.menu([T['baixar_imagens'], T['escolher'], T['simular'], T['desfazer'],
+                             T['config'], T['atualizar'], T['sair']],
                             [T['versao_atual'].format(versao=VERSAO)],
-                            icones=['trocar', 'simular', 'desfazer', 'sistemas',
-                                    'moldura', 'imagem', 'config', 'atualizar', 'sair'],
+                            icones=['atualizar', 'lista', 'simular', 'desfazer',
+                                    'config', 'atualizar', 'sair'],
                             painel=True)
-        if escolha == 8:
+        if escolha == 6:
             break
-        if escolha == 7:
+        if escolha == 5:
             atualizar(tela)
             continue
-        if escolha == 6:
+        if escolha == 4:
             configuracoes(tela)
             continue
-        if escolha == 5:
-            escolher_imagem(tela)
-            continue
-        if escolha == 4:
-            escolher_moldura(tela)
-            continue
         if escolha == 3:
-            escolher_sistemas(tela)
-            continue
-        if escolha == 2:
             tela.mensagem([T['desfeito'].format(n=desfazer())])
             continue
-        simular = escolha == 1
-        if not simular and tela.menu([T['sim'], T['nao']], [T['confirma']],
-                                     icones=['sim', 'voltar']) != 0:
+        if escolha == 1:
+            escolher(tela)
             continue
+        if escolha == 0:
+            baixar_imagens(tela)
+            continue
+        # Simular (escolha == 2): covers only, as before, no confirm.
         chave = ler_chave()
         if not chave:
             tela.mensagem([T['sem_chave'], ARQ_CHAVE])
@@ -2275,7 +2654,7 @@ def modo_tela(pg):
             plano = T['plano'].format(tier=(info.get('tier') or {}).get('name', '?'))
             tela.progresso(T['lendo'], 0, 0, plano)
             cont, linhas, parado = processar(
-                api, simular, lambda t, a, b, capa=None: tela.progresso(t, a, b, estado['aviso'] or plano, capa=capa), parar)
+                api, True, lambda t, a, b, capa=None: tela.progresso(t, a, b, estado['aviso'] or plano, capa=capa), parar)
         except ErroChave:
             tela.mensagem([T['chave_invalida']])
             continue
@@ -2284,8 +2663,8 @@ def modo_tela(pg):
             continue
         if not tela.tem_botao_voltar():
             linhas.append(T['aviso_sem_botao'])
-        escrever_relatorio(cont, linhas, simular)
-        topo = T['cancelado'] if parado else (T['fim_sim'] if simular else T['fim'])
+        escrever_relatorio(cont, linhas, True)
+        topo = T['cancelado'] if parado else T['fim_sim']
         tela.mensagem([topo, T['resumo'].format(**cont), T['resumo2'].format(**cont), T['relatorio']])
     pg.quit()
 
