@@ -1054,25 +1054,39 @@ class Tela:
 
     def lista_marcacao(self, opcoes, marcadas, linhas_extra=()):
         """Checklist: up/down moves, A toggles the [x], B goes back.
-        Returns the set of selected indices."""
+        Returns the set of selected indices. Long lists scroll, like
+        menu(): only the rows that fit on screen are drawn, with
+        arrows at the top/bottom when there is more to see."""
         if not opcoes:
             return set()
         sel = 0
+        inicio = 0
         marcadas = set(marcadas)
         relogio = self.pg.time.Clock()
         while True:
-            y = self.fundo()
+            y0 = self.fundo()
             for t in linhas_extra:
-                y = self.texto(t, y, self.f_peq, (200, 200, 120))
-            y += int(self.h * 0.02)
-            for i, t in enumerate(opcoes):
-                texto = ('[x] ' if i in marcadas else '[ ] ') + t
+                y0 = self.texto(t, y0, self.f_peq, (200, 200, 120))
+            y0 += int(self.h * 0.02)
+            passo = self.f.get_height() + int(self.h * 0.015) + int(self.h * 0.01)
+            max_vis = max(1, (self.h - y0 - int(self.h * 0.05)) // passo)
+            if sel < inicio:
+                inicio = sel
+            elif sel >= inicio + max_vis:
+                inicio = sel - max_vis + 1
+            for k, i in enumerate(range(inicio, min(len(opcoes), inicio + max_vis))):
+                texto = self._corta(('[x] ' if i in marcadas else '[ ] ') + opcoes[i])
+                y = y0 + k * passo
                 if i == sel:
                     s = self.f.render(texto, True, (255, 255, 255))
                     caixa = self.pg.Rect(0, 0, s.get_width() + 40, s.get_height() + 16)
                     caixa.center = (self.w // 2, y + s.get_height() // 2)
                     self.pg.draw.rect(self.tela, (29, 79, 160), caixa, border_radius=12)
-                y = self.texto(texto, y, cor=(255, 255, 255) if i == sel else (150, 150, 150)) + int(self.h * 0.01)
+                self.texto(texto, y, cor=(255, 255, 255) if i == sel else (150, 150, 150))
+            if inicio > 0:
+                self._seta(self.w // 2, int(self.h * 0.02), cima=True)
+            if inicio + max_vis < len(opcoes):
+                self._seta(self.w // 2, self.h - int(self.h * 0.03), cima=False)
             self.pg.display.flip()
             for ev in self.eventos():
                 if ev == 'cima':
