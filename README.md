@@ -41,7 +41,7 @@ Uso
 - **Simular**: mostra no `relatorio.txt` o que seria trocado, sem trocar nada.
 - **Desfazer**: volta todas as capas originais.
 
-Durante a troca, qualquer botão para o processo (o que já foi trocado continua trocado).
+Durante a troca, o botão de voltar (B) para o processo (o que já foi trocado continua trocado). O botão é o configurado como voltar no seu controle — se você configurou o A como voltar, é o A que para.
 No fim, reinicie o EmulationStation (**Start > Sair > Reiniciar EmulationStation**): ele
 guarda as imagens na memória e só mostra as capas novas depois de reiniciar.
 
