@@ -22,6 +22,30 @@ Aplicativo para Batocera / Knulli que troca as capas dos seus jogos pelas capas 
 
 Instalação
 ----------
+
+### Com o instalador (recomendado)
+
+1. Baixe o CoverSwap: baixe o ZIP do repositório em
+   https://github.com/NunoWired/coverswap (botão verde **Code > Download ZIP**)
+   ou clone com `git clone https://github.com/NunoWired/coverswap.git`.
+2. Copie a pasta `CoverSwap` para a pasta compartilhada do aparelho no computador
+   (`\\KNULLI\share` no Windows) — no aparelho ela aparece como `/userdata/CoverSwap`.
+3. Conecte via SSH (usuário `root`, senha `linux`) e rode:
+
+       sh /userdata/CoverSwap/instalar.sh
+
+   (Se a pasta estiver em outro lugar, passe o caminho: `sh instalar.sh /caminho/para/CoverSwap`.)
+4. O instalador copia os arquivos para os lugares certos (fazendo backup do que já
+   existir como `*.bak`), pergunta a sua chave do iiDB, testa a chave na hora e
+   cria o `chave.txt`. Se já existir um `roms/ports/gamelist.xml`, ele mescla o
+   bloco do CoverSwap dentro dele sem apagar o resto.
+5. No aparelho: menu **Start > Configurações de jogos > Atualizar listas de jogos**, para o
+   item aparecer em **Ports**, com capa e logo. (O EmulationStation pode sobrescrever o
+   `gamelist.xml` se ele estiver aberto enquanto você instala; se o item não aparecer, atualize
+   as listas de novo e reinicie o aparelho.)
+
+### Manual (alternativa)
+
 1. Crie sua chave do iiDB: entre em [iiSU Accounts](https://accounts.iisu.network) e copie a
    chave da API no seu perfil.
 2. Com o aparelho na rede, abra a pasta compartilhada dele no computador
@@ -36,7 +60,6 @@ Instalação
    item aparecer em **Ports**, com capa e logo. (O EmulationStation pode sobrescrever o
    `gamelist.xml` se ele estiver aberto enquanto você copia; se a capa não aparecer, copie de
    novo e reinicie o aparelho.)
-
 
 Uso
 ---
