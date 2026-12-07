@@ -25,8 +25,10 @@ How it works
     Trimui Smart Pro with Knulli, whose controls arrive as keyboard keys
     instead of joystick buttons.
   - Frames: the platform border (platform_border from iiDB, one per
-    system) is pasted over each cover before saving it; Settings >
-    Molduras switches frames off, and borders are cached in molduras/.
+    system) is pasted over each cover before saving it, and the cover
+    is clipped to the border's shape, so its square corners do not
+    stick out past the frame's rounded corners; Settings > Molduras
+    switches frames off, and borders are cached in molduras/.
   - Games iiDB is not sure about ("needs_choice") or does not know
     ("not_found") are left alone and listed in relatorio.txt.
 
@@ -365,16 +367,52 @@ def _pg():
     return _pygame
 
 
+def _mascara_exterior(pg, moldura, limite=0.25):
+    """Mask of the frame's outside: fully transparent pixels connected to
+    the image border. Returns a pygame Mask, or None when there is nothing
+    to clip (square frame) or the frame is not a closed ring: then the
+    outside would be too large, and clipping is skipped so a broken frame
+    never eats the cover."""
+    w, h = moldura.get_size()
+    anel = pg.mask.from_surface(moldura, 1)
+    transp = anel.copy()
+    transp.invert()
+    exterior = pg.mask.Mask((w, h))
+    for s in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1),
+              (w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2)]:
+        if transp.get_at(s):
+            exterior.draw(transp.connected_component(s), (0, 0))
+    n = exterior.count()
+    if n == 0 or n > limite * w * h:
+        return None
+    return exterior
+
+
 def colar_moldura(pg, img, moldura):
-    """Pastes the platform border over the cover, scaled to the cover size.
-    Borders are square and transparent (iiDB rule), so the cover shows
-    through the middle and only the frame edge covers it. Returns img."""
+    """Pastes the platform border over the cover, scaled to the cover size,
+    and clips the cover to the border's shape. Borders are square and
+    transparent (iiDB rule) with rounded corners, while covers are square:
+    the cover pixels outside the border's outline (fully transparent
+    pixels connected to the image border) become transparent, so no square
+    corner sticks out past the frame's curve. The cover keeps its full
+    size, so no empty gap appears inside the frame. Semi-transparent edge
+    pixels of the frame are left alone, keeping the curve smooth.
+    Returns img."""
     w, h = img.get_size()
     if moldura.get_size() != (w, h):
         try:
             moldura = pg.transform.smoothscale(moldura, (w, h))
         except ValueError:          # 8-bit images: smoothscale needs 24/32 bits
             moldura = pg.transform.scale(moldura, (w, h))
+    exterior = _mascara_exterior(pg, moldura)
+    mult = getattr(pg, 'BLEND_RGBA_MULT', None)
+    if exterior is not None and mult is not None:
+        if not (img.get_flags() & pg.SRCALPHA):
+            img = img.convert_alpha()
+        mascara = pg.Surface((w, h), pg.SRCALPHA)
+        exterior.to_surface(mascara, setcolor=(0, 0, 0, 0),
+                            unsetcolor=(255, 255, 255, 255))
+        img.blit(mascara, (0, 0), special_flags=mult)
     img.blit(moldura, (0, 0))
     return img
 
