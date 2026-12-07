@@ -308,11 +308,11 @@ TRADUCOES = {
         'escolher_imagem': 'Escolher imagem do jogo',
         'imagem_jogo': 'Para qual jogo?',
         'imagem_n_de': 'Imagem {i} de {n}',
-        'imagem_sem': 'Nenhuma imagem no iiDB para este jogo.',
+        'imagem_sem': 'Nenhuma imagem encontrada para este jogo.',
         'imagem_incerto': 'O iiDB não tem certeza de qual é este jogo.',
         'imagem_erro': 'Não foi possível carregar as imagens. Confira o Wi-Fi.',
         'imagem_aplicada': 'Imagem aplicada a {jogo}.',
-        'imagem_escolhida_falta': 'a imagem escolhida não está mais no iiDB; usando a recomendada',
+        'imagem_escolhida_falta': 'a imagem escolhida não foi encontrada; usando a recomendada',
         'idioma_atual': 'Idioma atual: {idioma}',
         'sair': 'Sair',
         'sem_chave': 'Chave do iiDB não encontrada. Coloque sua chave no arquivo:',
@@ -473,11 +473,11 @@ TRADUCOES = {
         'escolher_imagem': 'Choose game image',
         'imagem_jogo': 'For which game?',
         'imagem_n_de': 'Image {i} of {n}',
-        'imagem_sem': 'No image on iiDB for this game.',
+        'imagem_sem': 'No image found for this game.',
         'imagem_incerto': 'iiDB is not sure which game this is.',
         'imagem_erro': 'Could not load the images. Check the Wi-Fi.',
         'imagem_aplicada': 'Image applied to {jogo}.',
-        'imagem_escolhida_falta': 'the chosen image is no longer on iiDB; using the recommended one',
+        'imagem_escolhida_falta': 'the chosen image was not found; using the recommended one',
         'idioma_atual': 'Current language: {idioma}',
         'sair': 'Exit',
         'sem_chave': 'iiDB key not found. Put your key in the file:',
@@ -888,12 +888,16 @@ class Sgdb:
                 return j
         return None
 
-    def imagens(self, tipo_sgdb, game_id):
+    def imagens(self, tipo_sgdb, game_id, limite=None):
         """The images of a game, best first (the API answers by
         score), with the configured filters. Returns the list
-        (possibly empty)."""
-        dados = self._pedido(f'/{tipo_sgdb}/game/{game_id}',
-                             params=self._filtros(tipo_sgdb))
+        (possibly empty). `limite` overrides how many the API
+        returns (the per-game gallery asks for up to 6); without it,
+        the filter default applies."""
+        params = self._filtros(tipo_sgdb)
+        if limite is not None:
+            params['limit'] = str(limite)
+        dados = self._pedido(f'/{tipo_sgdb}/game/{game_id}', params=params)
         lista = dados.get('data') or []
         return lista if isinstance(lista, list) else []
 
@@ -920,41 +924,95 @@ def _escolher_sgdb(lista):
     return lista[0] if isinstance(lista[0], dict) else None
 
 
-def buscar_sgdb(sgdb, tipo, sistema, jogo, cache):
-    """SteamGridDB art for one game: (arte, marca) or None. arte is
-    the image dict ({'url': ..., 'id': ...}); marca is 'sgdb:<id>'.
-    The game id is saved in cache.json (sgdb_id) so the name search
-    happens once; a search with no match is saved too (sgdb_sem, 30
-    days, like the iiDB 'not_found')."""
-    if sgdb is None or tipo not in SGDB_TIPOS:
-        return None
-    chave = f"{sistema}/{jogo['md5'] or jogo['nome']}"
+def _id_jogo_sgdb(sgdb, jogo, cache, chave):
+    """The SteamGridDB game id for a game: cached in sgdb_id, so the
+    name search happens once; a search with no match is cached too
+    (sgdb_sem, 30 days, like the iiDB 'not_found'). None when the
+    search finds nothing or the game has no name."""
     agora = time.time()
     entrada = cache.get(chave, {})
     game_id = entrada.get('sgdb_id')
-    if not game_id:
-        if entrada.get('sgdb_sem') and agora - entrada.get('sgdb_sem', 0) < NAO_ACHADO_DIAS * 86400:
-            return None
-        nome = (jogo.get('nome') or '').strip()
-        if not nome:
-            return None
-        achado = sgdb.buscar(nome)
-        if achado is None:
-            entrada = dict(entrada)
-            entrada['sgdb_sem'] = agora
-            cache[chave] = entrada
-            return None
-        game_id = achado.get('id')
-        if not game_id:
-            return None
+    if game_id:
+        return game_id
+    if entrada.get('sgdb_sem') and agora - entrada.get('sgdb_sem', 0) < NAO_ACHADO_DIAS * 86400:
+        return None
+    nome = (jogo.get('nome') or '').strip()
+    if not nome:
+        return None
+    achado = sgdb.buscar(nome)
+    if achado is None:
         entrada = dict(entrada)
-        entrada['sgdb_id'] = game_id
+        entrada['sgdb_sem'] = agora
         cache[chave] = entrada
+        return None
+    game_id = achado.get('id')
+    if not game_id:
+        return None
+    entrada = dict(entrada)
+    entrada['sgdb_id'] = game_id
+    cache[chave] = entrada
+    return game_id
+
+
+def listar_sgdb(sgdb, tipo, sistema, jogo, cache, limite=6):
+    """The SteamGridDB images for one game (best first, with the
+    configured filters, up to `limite`): [] when there is no key, the
+    type is not on SteamGridDB, or the search finds nothing. A bad
+    key raises ErroChaveSgdb and the limit raises ErroLimiteSgdb;
+    other errors (network, server) give [] — that leg just has no
+    candidates, and the next source is tried."""
+    if sgdb is None or tipo not in SGDB_TIPOS:
+        return []
+    chave = f"{sistema}/{jogo['md5'] or jogo['nome']}"
+    try:
+        game_id = _id_jogo_sgdb(sgdb, jogo, cache, chave)
+        if not game_id:
+            return []
+        lista = sgdb.imagens(SGDB_TIPOS[tipo], game_id, limite=limite)
+    except (ErroChaveSgdb, ErroLimiteSgdb):
+        raise
+    except Exception:  # noqa: BLE001 - network/server: no candidates
+        return []
+    return lista if isinstance(lista, list) else []
+
+
+def buscar_sgdb(sgdb, tipo, sistema, jogo, cache):
+    """SteamGridDB art for one game: (arte, marca) or None. arte is
+    the image dict ({'url': ..., 'id': ...}); marca is 'sgdb:<id>'.
+    For covers, a picked image (main menu > Escolher imagem do
+    jogo, saved in cache.json as 'imagem') wins over the best one;
+    when the pick is no longer on SteamGridDB, None is returned so
+    the other source can take the game. The game id is saved in
+    cache.json (sgdb_id) so the name search happens once; a search
+    with no match is saved too (sgdb_sem, 30 days, like the iiDB
+    'not_found')."""
+    if sgdb is None or tipo not in SGDB_TIPOS:
+        return None
+    chave = f"{sistema}/{jogo['md5'] or jogo['nome']}"
+    game_id = _id_jogo_sgdb(sgdb, jogo, cache, chave)
+    if not game_id:
+        return None
     lista = sgdb.imagens(SGDB_TIPOS[tipo], game_id)
+    if tipo == 'boxart':
+        escolha = (cache.get(chave, {}) or {}).get('imagem')
+        if escolha and str(escolha).startswith('sgdb:'):
+            for img in lista:
+                if isinstance(img, dict) and f"sgdb:{img.get('id')}" == escolha:
+                    if img.get('url'):
+                        return img, escolha
+            return None
     arte = _escolher_sgdb(lista)
     if arte is None or not arte.get('url'):
         return None
     return arte, f"sgdb:{arte.get('id')}"
+
+
+def _marca_arte(arte, fonte):
+    """The cache mark of a gallery candidate: 'id:revision' for iiDB,
+    'sgdb:<id>' for SteamGridDB — the same marks the batch writes."""
+    if fonte == 'sgdb':
+        return f"sgdb:{arte.get('id')}"
+    return f"{arte.get('id')}:{arte.get('revision')}"
 
 
 def _sgdb_leg(sgdb, tipo, slot, lote, cache, linhas, solucoes, res_por_chave, parar, antes,
@@ -982,7 +1040,12 @@ def _sgdb_leg(sgdb, tipo, slot, lote, cache, linhas, solucoes, res_por_chave, pa
                 if status not in ('matched', 'not_found'):
                     continue
                 if status == 'matched' and (res.get('artwork') or {}).get(slot):
-                    continue
+                    # Unless the user picked a SteamGridDB cover for
+                    # this game: the pick is respected, like an iiDB
+                    # pick (buscar_sgdb returns it, or nothing when
+                    # it is gone, so iiDB's cover stands).
+                    if tipo != 'boxart' or not (cache.get(chave, {}).get('imagem') or '').startswith('sgdb:'):
+                        continue
         if ja_aplicado is not None and ja_aplicado(chave, sistema, jogo):
             if ja_aplicados is not None:
                 ja_aplicados.add(chave)
@@ -1225,8 +1288,8 @@ def _guardar_tipo(cache, chave, tipo, marca, arquivo=None, capa_tipo=None):
     keeps its other types (and the cover pick), only this type's mark
     is replaced. 'arquivo' is the saved file name (icons). 'capa_tipo'
     records which cover variant currently occupies the thumbnail file
-    ('boxart' or 'iisu_boxart'), so a later run of the other variant
-    does not mistake the file for its own."""
+    ('boxart', 'iisu_boxart' or 'sgdb'), so a later run of another
+    variant does not mistake the file for its own."""
     entrada = dict(cache.get(chave, {}))
     entrada['status'] = 'matched'
     tipos = dict(entrada.get('tipos') or {})
@@ -1371,7 +1434,9 @@ def processar(api, simular, progresso, parar, sgdb=None):
     key): per batch, the configured sources are tried in order
     (primary, then secondary) — SteamGridDB by name, one game at a
     time, iiDB in batches of 25. The frame is pasted on SteamGridDB
-    covers too; the per-game pick is iiDB-only."""
+    covers too; the per-game pick can come from either source, and
+    the batch respects it (a SteamGridDB pick is kept, like an iiDB
+    pick, while it is still applied)."""
     cont = dict(trocadas=0, iguais=0, sem_capa=0, nao_achados=0, incertos=0, erros=0)
     linhas = []
     cache = ler_cache()
@@ -2688,20 +2753,26 @@ class Tela:
 
     def galeria_imagem(self, candidatos, atual_marca):
         """Shows one cover at a time, large: left/right changes it, A
-        confirms, B cancels. candidatos is [(artwork dict, surface)].
-        Returns the chosen artwork dict, or None. The gallery starts
-        on the current image (the saved pick, or the one applied)."""
+        confirms, B cancels. candidatos is [(artwork dict, surface)]
+        or [(artwork dict, surface, source)] ('iiddb'/'sgdb'); the
+        legend shows the source of each image, like relatorio.txt
+        does. Returns the chosen artwork dict, or None. The gallery
+        starts on the current image (the saved pick, or the one
+        applied)."""
         pg = self.pg
         atual = 0
         if atual_marca is not None:
-            for i, (arte, _) in enumerate(candidatos):
-                if f"{arte.get('id')}:{arte.get('revision')}" == str(atual_marca):
+            for i, item in enumerate(candidatos):
+                fonte = item[2] if len(item) > 2 else 'iiddb'
+                if _marca_arte(item[0], fonte) == str(atual_marca):
                     atual = i
                     break
         idx = atual
         relogio = pg.time.Clock()
         while True:
-            arte, sup = candidatos[idx]
+            item = candidatos[idx]
+            arte, sup = item[0], item[1]
+            fonte = item[2] if len(item) > 2 else 'iiddb'
             y = self.fundo(False)
             w, h = sup.get_size()
             maxw, maxh = int(self.w * 0.85), int(self.h * 0.5)
@@ -2718,6 +2789,7 @@ class Tela:
             self.tela.blit(sup, (x, y))
             self._setas_galeria(x, novo[1], y, len(candidatos))
             legenda = T['imagem_n_de'].format(i=idx + 1, n=len(candidatos))
+            legenda += f" ({FONTE_NOME[fonte]})"
             if idx == atual:
                 legenda += ' ' + T['moldura_atual']
             y = self.texto(legenda, y + novo[1] + int(self.h * 0.02))
@@ -3031,10 +3103,13 @@ def escolher_moldura(tela):
 
 def escolher_imagem(tela):
     """Game image picker: pick a system, then a game, then one of its
-    iiDB covers (A confirms, B cancels without changing anything).
-    The pick is applied at once (frame on top when frames are on) and
-    saved in cache.json, by game; batch runs use the pick, and fall
-    back to the recommended cover if it is gone."""
+    covers (A confirms, B cancels without changing anything). The
+    covers come from the configured sources, primary first, then
+    secondary (Settings > Primary/Secondary source) — the gallery
+    shows the source of each one. The pick is applied at once (frame
+    on top when frames are on) and saved in cache.json, by game;
+    batch runs use the pick, and fall back to the recommended cover
+    if it is gone."""
     while True:
         sistemas = sistemas_com_jogos()
         if not sistemas:
@@ -3071,50 +3146,105 @@ def escolher_imagem(tela):
                 tela.mensagem([T['sem_chave'], ARQ_CHAVE])
                 continue
             api = Api(chave, avisar=lambda msg: None)
+            sgdb = Sgdb(ler_chave_sgdb(), avisar=lambda msg: None) if ler_chave_sgdb() else None
             tela.progresso(T['carregando'], 0, 0)
-            try:
-                resultados = api.resolver([pedido_para(sistema, jogo, candidatos=6)])
-                res = resultados[0]
-            except ErroChave:
-                tela.mensagem([T['chave_invalida']])
+            # The candidates come from the configured sources, in
+            # order (Settings > Primary/Secondary source): the first
+            # source with covers for this game wins, like the batch.
+            candidatos = []  # (artwork dict, surface, source)
+            achou_alguma = False
+            incerto = False
+            abortar = False
+            for fonte in ordem_fontes('boxart', sgdb is not None):
+                if fonte == 'iiddb':
+                    try:
+                        resultados = api.resolver([pedido_para(sistema, jogo, candidatos=6)])
+                        res = resultados[0]
+                    except ErroChave:
+                        tela.mensagem([T['chave_invalida']])
+                        abortar = True
+                        break
+                    except urllib.error.URLError:
+                        tela.mensagem([T['sem_rede']])
+                        abortar = True
+                        break
+                    except Exception as e:  # noqa: BLE001 - show it and go back to the list
+                        tela.mensagem([f"{T['rel_erro']}  {e}"])
+                        abortar = True
+                        break
+                    status = (res.get('match') or {}).get('status', res.get('status'))
+                    if status == 'needs_choice':
+                        incerto = True
+                        continue
+                    if status != 'matched':
+                        if status == 'not_found':
+                            continue
+                        tela.mensagem([f"{T['rel_erro']}  {json.dumps(res)[:200]}"])
+                        abortar = True
+                        break
+                    capas = (res.get('artwork') or {}).get('boxart') or []
+                    if capas:
+                        achou_alguma = True
+                    for arte in capas:
+                        try:
+                            dados = baixar(arte['url'])
+                            sup = tela.pg.image.load(io.BytesIO(dados), 'capa.png')
+                            candidatos.append((arte, sup, 'iiddb'))
+                        except Exception:  # noqa: BLE001 - this candidate is skipped
+                            continue
+                else:
+                    try:
+                        lista = listar_sgdb(sgdb, 'boxart', sistema, jogo, cache)
+                    except ErroChaveSgdb:
+                        tela.mensagem([T['sgdb_chave_invalida']])
+                        abortar = True
+                        break
+                    except ErroLimiteSgdb:
+                        tela.mensagem([T['sgdb_limite']])
+                        abortar = True
+                        break
+                    if lista:
+                        achou_alguma = True
+                    for arte in lista:
+                        try:
+                            dados = baixar(arte['url'])
+                            dica = os.path.splitext(arte['url'].split('?')[0])[1] or '.png'
+                            sup = tela.pg.image.load(io.BytesIO(dados), 'capa' + dica)
+                            candidatos.append((arte, sup, 'sgdb'))
+                        except Exception:  # noqa: BLE001 - this candidate is skipped
+                            continue
+                if candidatos:
+                    break
+            if abortar:
                 continue
-            except urllib.error.URLError:
-                tela.mensagem([T['sem_rede']])
-                continue
-            except Exception as e:  # noqa: BLE001 - show it and go back to the list
-                tela.mensagem([f"{T['rel_erro']}  {e}"])
-                continue
-            status = (res.get('match') or {}).get('status', res.get('status'))
-            if status == 'not_found':
-                tela.mensagem([T['imagem_sem']])
-                continue
-            if status == 'needs_choice':
-                tela.mensagem([T['imagem_incerto']])
-                continue
-            if status != 'matched':
-                tela.mensagem([f"{T['rel_erro']}  {json.dumps(res)[:200]}"])
-                continue
-            capas = (res.get('artwork') or {}).get('boxart') or []
-            if not capas:
-                tela.mensagem([T['imagem_sem']])
-                continue
-            candidatos = []
-            for arte in capas:
-                try:
-                    dados = baixar(arte['url'])
-                    sup = tela.pg.image.load(io.BytesIO(dados), 'capa.png')
-                    candidatos.append((arte, sup))
-                except Exception:  # noqa: BLE001 - this candidate is skipped
-                    continue
             if not candidatos:
-                tela.mensagem([T['imagem_erro']])
+                # Nothing anywhere: the 'could not load' message when
+                # candidates existed but none loaded, the iiDB 'not
+                # sure' message when it was unsure, else the plain
+                # 'no images' one.
+                if achou_alguma:
+                    tela.mensagem([T['imagem_erro']])
+                elif incerto:
+                    tela.mensagem([T['imagem_incerto']])
+                else:
+                    tela.mensagem([T['imagem_sem']])
                 continue
+            # The SteamGridDB game id found above is kept for the
+            # next run (and the next batch), even when the user
+            # cancels the gallery without picking anything.
+            gravar_cache(cache)
             atual = (cache.get(chave_j, {}).get('imagem')
                      or cache.get(chave_j, {}).get('arte'))
             escolhida = tela.galeria_imagem(candidatos, atual)
             if escolhida is None:
                 continue
-            marca = f"{escolhida['id']}:{escolhida.get('revision')}"
+            fonte_escolhida = 'iiddb'
+            for arte, _sup, fonte in candidatos:
+                if arte is escolhida:
+                    fonte_escolhida = fonte
+                    break
+            marca = _marca_arte(escolhida, fonte_escolhida)
+            capa_tipo = 'sgdb' if fonte_escolhida == 'sgdb' else 'boxart'
             try:
                 dados = baixar(escolhida['url'])
             except urllib.error.URLError:
@@ -3137,11 +3267,14 @@ def escolher_imagem(tela):
             marca_moldura = marcas.get(sistema) if superficies.get(sistema) is not None else None
             entrada = {'status': 'matched', 'arte': marca,
                        'moldura': marca_moldura, 'imagem': marca,
-                       'capa_tipo': 'boxart'}
+                       'capa_tipo': capa_tipo}
             if cache2.get(chave_j, {}).get('tipos'):
                 entrada['tipos'] = cache2[chave_j]['tipos']
             _preservar_sgdb(cache2, chave_j, entrada)
             cache2[chave_j] = entrada
+            # The cover mark is also recorded per type, so the
+            # per-type batch knows this cover is already applied.
+            _guardar_tipo(cache2, chave_j, 'boxart', marca)
             gravar_cache(cache2)
             tela.mensagem([T['imagem_aplicada'].format(jogo=jogo['nome'] or jogo['md5'])])
 
