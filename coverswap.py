@@ -161,13 +161,13 @@ TRADUCOES = {
     },
 }
 IDIOMAS = [('pt-BR', 'Português'), ('en', 'English')]
-IDIOMA_PADRAO = 'pt-BR'
+IDIOMA_PADRAO = 'en'
 T = TRADUCOES[IDIOMA_PADRAO]
 IDIOMA_ATUAL = IDIOMA_PADRAO
 
 
 def definir_idioma(codigo):
-    """Switches the active language (falls back to pt-BR if unknown)."""
+    """Switches the active language (falls back to English if unknown)."""
     global T, IDIOMA_ATUAL
     if codigo not in TRADUCOES:
         codigo = IDIOMA_PADRAO
