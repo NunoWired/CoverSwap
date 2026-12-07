@@ -62,12 +62,15 @@ How it works
     downloads the release, replaces coverswap.py and the ports files
     (never the key, settings, cache, frames, originals or gamelist.xml)
     and restarts the app. The current version shows under the title.
-  - Screen: dark Apple-style — near-black background, big title with
-    a green subtitle, rounded menu cards (the selected one in blue),
-    simple icons, and the cover of the game being processed next to
-    the progress bar. On the first run (no key-iidb.txt yet), a short
-    wizard explains where to create the iiDB key and tests the
-    connection; it never asks for the key on the controller.
+  - Screen: dark Apple-style — near-black background, compact title
+    with a green subtitle (main menu only), rounded menu cards (the
+    selected one in blue), simple icons, and the cover of the game
+    being processed next to the progress bar. Settings screens show
+    the menu on the left and the current values in a panel on the
+    right, so more options fit on a small screen. On the first run
+    (no key-iidb.txt yet), a short wizard explains where to create
+    the iiDB key and tests the connection; it never asks for the key
+    on the controller.
 
 Usage
   On the device: Ports > CoverSwap (screen and controller, pygame).
@@ -96,7 +99,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.0'
+VERSAO = '1.2.1'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -177,8 +180,9 @@ SGDB_MIMES = ('todos', 'png', 'jpg', 'webp')
 FONTE_NOME = {'iiddb': 'iiDB', 'sgdb': 'SteamGridDB'}
 
 # Dark Apple-style palette (see the mockup in coverswap-mockups/):
-# near-black background, big white title with a green subtitle, frosted
-# rounded cards, the selected card in soft blue, grey secondary text.
+# near-black background, compact white title with a green subtitle
+# (main menu only), frosted rounded cards, the selected card in soft
+# blue, grey secondary text.
 COR_FUNDO = (12, 12, 14)
 COR_TITULO = (255, 255, 255)
 COR_SUB = (120, 200, 120)
@@ -223,7 +227,7 @@ def _carregar_fonte(pg, tamanho, negrito=False):
 TRADUCOES = {
     'pt-BR': {
         'titulo': 'CoverSwap',
-        'sub': 'Troca as capas dos jogos pelas do iiDB (iisu.network)',
+        'sub': 'Troca as capas dos jogos pelas do iiDB e do SteamGridDB',
         'simular': 'Simular (só mostra, não troca)',
         'desfazer': 'Desfazer (voltar as originais)',
         'config': 'Configurações',
@@ -388,7 +392,7 @@ TRADUCOES = {
     },
     'en': {
         'titulo': 'CoverSwap',
-        'sub': 'Swaps your game covers for the iiDB ones (iisu.network)',
+        'sub': 'Swaps your game covers for the iiDB and SteamGridDB ones',
         'simular': 'Simulate (preview only, no changes)',
         'desfazer': 'Undo (restore the originals)',
         'config': 'Settings',
@@ -2133,7 +2137,7 @@ class Tela:
         pg.mouse.set_visible(False)
         self.w, self.h = self.tela.get_size()
         self._fontes = {}
-        self.f_titulo = self.fonte(int(self.h * 0.11), negrito=True)
+        self.f_titulo = self.fonte(int(self.h * 0.07), negrito=True)
         self.f_sub = self.fonte(int(self.h * 0.045), negrito=True)
         self.f = self.fonte(int(self.h * 0.05))
         self.f_peq = self.fonte(int(self.h * 0.04))
@@ -2251,9 +2255,10 @@ class Tela:
         self.tela.blit(s, (x, y))
         return y + s.get_height() + int(self.h * 0.015)
 
-    def fundo(self, subtitulo=True):
-        """Near-black background, big title top-left with a green
-        subtitle underneath — the dark Apple-style look."""
+    def fundo(self, subtitulo=False):
+        """Near-black background, compact title top-left, with a green
+        subtitle underneath only when asked for — the main menu. The
+        other screens keep the header short so the menu has room."""
         self.tela.fill(COR_FUNDO)
         y = int(self.h * 0.05)
         s = self.f_titulo.render(T['titulo'], True, COR_TITULO)
@@ -2464,26 +2469,33 @@ class Tela:
         self._seta_lado(margem // 2, cy, esquerda=True, a=a)
         self._seta_lado(self.w - margem // 2, cy, esquerda=False, a=a)
 
-    def menu(self, opcoes, linhas_extra=(), icones=None, painel=False):
+    def menu(self, opcoes, linhas_extra=(), icones=None, painel=False,
+             subtitulo=False, painel_info=None):
         """Up/down moves, A selects, B/Esc picks the last option. Long
         lists scroll: only the rows that fit on screen are drawn, with
         arrows at the top/bottom when there is more to see, and long
         names are cut to fit the card. Cards are rounded, the selected
         one in soft blue, with a simple icon when `icones` names one
         per option. With `painel`, the CoverSwap cover shows on the
-        right, like the mockup."""
+        right, like the mockup. With `painel_info`, the lines move to
+        a panel on the right and the menu takes the left column, so
+        more rows fit on a small screen; `subtitulo` shows the green
+        subtitle under the title (main menu only)."""
         sel = 0
         inicio = 0
         relogio = self.pg.time.Clock()
         x0 = int(self.w * 0.05)
-        larg = int(self.w * 0.68)
+        larg = int(self.w * 0.52) if painel_info is not None else int(self.w * 0.68)
         pad = int(self.h * 0.016)
         tam_icone = int(self.f.get_height() * 0.85)
         while True:
-            y0 = self.fundo()
-            for t in linhas_extra:
-                y0 = self.texto(t, y0, self.f_peq, COR_TEXTO_FRACO, centro=False)
-            y0 += int(self.h * 0.02)
+            y0 = self.fundo(subtitulo=subtitulo)
+            if painel_info is not None:
+                self._painel_info(painel_info, y0)
+            else:
+                for t in linhas_extra:
+                    y0 = self.texto(t, y0, self.f_peq, COR_TEXTO_FRACO, centro=False)
+                y0 += int(self.h * 0.02)
             passo = self.f.get_height() + 2 * pad + int(self.h * 0.01)
             max_vis = max(1, (self.h - y0 - int(self.h * 0.09)) // passo)
             if sel < inicio:
@@ -2543,6 +2555,27 @@ class Tela:
             sup = self.pg.transform.scale(self.logo, novo)
         self.tela.blit(sup, (px + (pw - novo[0]) // 2, y0 + (ph - novo[1]) // 2))
 
+    def _painel_info(self, linhas, y0):
+        """Info panel on the right: the current values (Settings) or
+        the wizard steps, in a frosted card — always visible while
+        the menu on the left scrolls. Long lines wrap to the panel."""
+        px = int(self.w * 0.60)
+        pw = int(self.w * 0.35)
+        ph = self.h - y0 - int(self.h * 0.09)
+        caixa = self.pg.Rect(px, y0, pw, ph)
+        self.pg.draw.rect(self.tela, COR_CARTAO, caixa, border_radius=18)
+        self.pg.draw.rect(self.tela, COR_BORDA_CARTAO, caixa, 2, border_radius=18)
+        x = px + int(self.w * 0.015)
+        largura = pw - int(self.w * 0.03)
+        y = y0 + int(self.h * 0.02)
+        for t in linhas:
+            for pedaco in self._quebra(t, self.f_peq, largura):
+                if y + self.f_peq.get_height() > y0 + ph - int(self.h * 0.02):
+                    return
+                s = self.f_peq.render(pedaco, True, COR_TEXTO_FRACO)
+                self.tela.blit(s, (x, y))
+                y += s.get_height() + int(self.h * 0.01)
+
     def lista_marcacao(self, opcoes, marcadas, linhas_extra=()):
         """Checklist: up/down moves, A toggles the checkbox, B goes back.
         Returns the set of selected indices. Long lists scroll, like
@@ -2559,7 +2592,7 @@ class Tela:
         pad = int(self.h * 0.016)
         lado = int(self.f.get_height() * 0.7)
         while True:
-            y0 = self.fundo()
+            y0 = self.fundo(False)
             for t in linhas_extra:
                 y0 = self.texto(t, y0, self.f_peq, COR_TEXTO_FRACO, centro=False)
             y0 += int(self.h * 0.02)
@@ -2621,7 +2654,7 @@ class Tela:
         relogio = pg.time.Clock()
         while True:
             arte, sup = candidatos[idx]
-            y = self.fundo()
+            y = self.fundo(False)
             w, h = sup.get_size()
             maxw, maxh = int(self.w * 0.85), int(self.h * 0.5)
             f = min(maxw / w, maxh / h)
@@ -2669,7 +2702,7 @@ class Tela:
         relogio = pg.time.Clock()
         while True:
             arte, sup = candidatos[idx]
-            y = self.fundo()
+            y = self.fundo(False)
             w, h = sup.get_size()
             maxw, maxh = int(self.w * 0.85), int(self.h * 0.5)
             f = min(maxw / w, maxh / h)
@@ -2789,13 +2822,13 @@ def configuracoes(tela):
         escolha = tela.menu([T['idioma'], T['botao_voltar'], T['molduras'],
                              T['imagem_coverswap'], T['fonte_primaria'],
                              T['fonte_secundaria'], T['sgdb'], T['voltar']],
-                            [T['idioma_atual'].format(idioma=nome_idioma),
-                             T['voltar_atual'].format(botao=descricao_voltar(tela)),
-                             T['molduras_atual'].format(estado=estado_moldura),
-                             T['imagem_coverswap_atual'].format(formato=formato),
-                             T['fonte_primaria_atual'].format(fonte=nome_primaria),
-                             T['fonte_secundaria_atual'].format(fonte=nome_secundaria),
-                             T['sgdb_chave_atual'].format(estado=estado_chave_sgdb)],
+                            painel_info=[T['idioma_atual'].format(idioma=nome_idioma),
+                                         T['voltar_atual'].format(botao=descricao_voltar(tela)),
+                                         T['molduras_atual'].format(estado=estado_moldura),
+                                         T['imagem_coverswap_atual'].format(formato=formato),
+                                         T['fonte_primaria_atual'].format(fonte=nome_primaria),
+                                         T['fonte_secundaria_atual'].format(fonte=nome_secundaria),
+                                         T['sgdb_chave_atual'].format(estado=estado_chave_sgdb)],
                             icones=['idioma', 'botao_voltar', 'molduras', 'imagem',
                                     'trocar', 'trocar', 'imagem', 'voltar'])
         if escolha == 7:
@@ -2873,12 +2906,12 @@ def config_sgdb(tela):
         escolha = tela.menu([T['sgdb_dimensao'], T['sgdb_estilo'], T['sgdb_mime'],
                              T['sgdb_humor'], T['sgdb_nsfw'], T['sgdb_untagged'],
                              T['voltar']],
-                            [T['sgdb_dimensao_atual'].format(tamanho=cfg['grid_dimensao']),
-                             T['sgdb_estilo_atual'].format(estilo=T['sgdb_estilo_' + cfg['estilo']]),
-                             T['sgdb_mime_atual'].format(tipo=nome_mime),
-                             T['sgdb_humor_atual'].format(estado=estado(cfg['humor'])),
-                             T['sgdb_nsfw_atual'].format(estado=estado(cfg['nsfw'])),
-                             T['sgdb_untagged_atual'].format(estado=estado(cfg['untagged']))],
+                            painel_info=[T['sgdb_dimensao_atual'].format(tamanho=cfg['grid_dimensao']),
+                                         T['sgdb_estilo_atual'].format(estilo=T['sgdb_estilo_' + cfg['estilo']]),
+                                         T['sgdb_mime_atual'].format(tipo=nome_mime),
+                                         T['sgdb_humor_atual'].format(estado=estado(cfg['humor'])),
+                                         T['sgdb_nsfw_atual'].format(estado=estado(cfg['nsfw'])),
+                                         T['sgdb_untagged_atual'].format(estado=estado(cfg['untagged']))],
                             icones=[None, None, None, None, None, None, 'voltar'])
         if escolha == 6:
             return
@@ -3126,9 +3159,9 @@ def assistente(tela):
     while True:
         if passo == 1:
             sel = tela.menu([T['ast_continuar'], T['ast_pular']],
-                            [T['ast_passo'].format(i=1), T['ast_bemvindo'],
-                             T['ast_oque'], T['ast_chave1'], T['ast_chave2'],
-                             T['ast_chave3'], T['ast_chave4']],
+                            painel_info=[T['ast_passo'].format(i=1), T['ast_bemvindo'],
+                                         T['ast_oque'], T['ast_chave1'], T['ast_chave2'],
+                                         T['ast_chave3'], T['ast_chave4']],
                             icones=['sim', 'voltar'])
             if sel == 0:
                 passo = 2
@@ -3136,8 +3169,8 @@ def assistente(tela):
                 return
         elif passo == 2:
             sel = tela.menu([T['ast_testar'], T['voltar'], T['ast_pular']],
-                            [T['ast_passo'].format(i=2), T['ast_chave1'],
-                             T['ast_chave2'], T['ast_chave3'], T['ast_chave4']],
+                            painel_info=[T['ast_passo'].format(i=2), T['ast_chave1'],
+                                         T['ast_chave2'], T['ast_chave3'], T['ast_chave4']],
                             icones=['sim', 'voltar', 'voltar'])
             if sel == 2:
                 return
@@ -3275,7 +3308,7 @@ def modo_tela(pg):
                             [T['versao_atual'].format(versao=VERSAO)],
                             icones=['atualizar', 'lista', 'simular', 'desfazer',
                                     'config', 'atualizar', 'sair'],
-                            painel=True)
+                            painel=True, subtitulo=True)
         if escolha == 6:
             break
         if escolha == 5:
