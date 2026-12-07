@@ -36,13 +36,21 @@ Sem SSH e sem terminal, como o PortMaster:
    item **Install CoverSwap** aparecer em **Ports**.
 4. Abra **Ports > Install CoverSwap** e espere. Ele baixa a versão mais recente do
    CoverSwap do GitHub e instala tudo (é o mesmo instalador do passo abaixo, só
-   que sem SSH). Rode de novo quando quiser atualizar o CoverSwap.
-5. Depois abra **Ports > CoverSwap**. Na primeira vez, o assistente do aplicativo
+   que sem SSH). No fim, ele mostra uma tela com o resultado — o que foi instalado
+   ou o erro, se alguma coisa falhou — e espera você apertar uma tecla.
+5. Depois de instalar com sucesso, o instalador se apaga sozinho: o item
+   **Install CoverSwap** some do menu **Ports** depois de atualizar as listas de
+   jogos. Para atualizar o CoverSwap depois, copie o arquivo de novo e rode outra vez.
+6. Depois abra **Ports > CoverSwap**. Na primeira vez, o assistente do aplicativo
    pede a sua chave do iiDB e testa a conexão — a chave não é pedida na instalação.
 
 Detalhes:
 - O instalador precisa de internet e do repositório público para baixar (o download é
-  feito sem login). Se o download falhar, ele diz o motivo na tela.
+  feito sem login). Se o download ou a instalação falhar, ele mostra o motivo na tela
+  final e o instalador **não** se apaga, para você poder rodar de novo.
+- Tudo o que o instalador faz fica registrado em `system/coverswap/install.log`
+  (na pasta compartilhada, pasta `system/coverswap/`). Se alguma coisa der errado,
+  esse é o arquivo para olhar — ou mandar para quem for ajudar.
 - Arquivos copiados pela pasta compartilhada chegam sem o bit executável, e o
   EmulationStation precisa dele para rodar um `.sh` (veja a wiki do Batocera,
   systems:ports). Se o item **Install CoverSwap** não abrir, rode uma vez via SSH:
@@ -133,6 +141,7 @@ Arquivos em `system/coverswap/`
 | `molduras/`     | Molduras baixadas, uma por sistema (cache).              |
 | `relatorio.txt` | Resultado da última execução, jogo a jogo.                 |
 | `saida.log`     | Mensagens de erro, se o aplicativo fechar sozinho.         |
+| `install.log`   | Registro da última instalação pelo menu Ports (o que foi feito e erros). |
 
 
 Sobre o iiDB

@@ -11,16 +11,24 @@
 #   3. On the device: Start > Game Settings > Update Gamelists, so the
 #      "Install CoverSwap" entry shows up in Ports.
 #   4. Open Ports > Install CoverSwap and wait. It downloads the latest
-#      CoverSwap from GitHub and installs it. Run it again any time to
-#      update CoverSwap to the latest version.
+#      CoverSwap from GitHub and installs it. At the end it shows a
+#      result screen (what was installed, or the error) and waits for a
+#      keypress. After a successful install it deletes itself, so the
+#      "Install CoverSwap" entry disappears from Ports; copy the file
+#      again any time to install or update.
 #
 # What it does:
 #   - downloads the latest CoverSwap (main branch) from GitHub
 #   - runs the instalar.sh that comes with it — the same installer used
 #     over SSH (copies files, merges the CoverSwap game into
 #     roms/ports/gamelist.xml with a backup, makes CoverSwap.sh executable)
+#   - logs everything to /userdata/system/coverswap/install.log
 # The iiDB key is NOT asked here: the first time you open CoverSwap, its
 # assistant asks for the key and tests the connection.
+#
+# The result screen uses `dialog` (the same tool Batocera's own scripts
+# use, e.g. S02resize) when it is available, on the active console; if
+# there is no dialog, it prints the result and waits for a keypress.
 #
 # NOTE on the executable bit: files copied to the device over the network
 # share arrive without the executable bit (Batocera's Samba share creates
@@ -32,36 +40,51 @@
 # The installed CoverSwap.sh itself is made executable by instalar.sh,
 # so the app itself always runs once installed.
 #
-# NOTE on the download: it needs this repository to be public (the
-# download is done without any login). Until the repository is public,
-# install with instalar.sh over SSH instead (see the README).
+# NOTE on the download: it is done without any login, so this repository
+# must be public (it is).
 #
 # For testing only: COVER_USERDATA overrides /userdata,
-# COVER_TARBALL_URL overrides the download URL, and COVER_NO_SLEEP=1
-# skips the pauses at the end (so automated tests do not wait).
+# COVER_TARBALL_URL overrides the download URL, and COVER_NO_WAIT=1
+# skips the wait for a keypress at the end (so automated tests do not wait).
 
 USERDATA="${COVER_USERDATA:-/userdata}"
 TARBALL_URL="${COVER_TARBALL_URL:-https://codeload.github.com/NunoWired/coverswap/tar.gz/refs/heads/main}"
 
 TMPDIR_ROOT="${TMPDIR:-/tmp}"
 
+# Full log of this run (everything the installer prints).
+LOG="$USERDATA/system/coverswap/install.log"
 
-# Wait a few seconds so the message stays on screen before
-# EmulationStation goes back to the menu (skipped in tests).
-pausa() {
-    if [ -z "$COVER_NO_SLEEP" ]; then
-        sleep 5
+# Files used to pass the result from the installer (which runs in a
+# pipeline, so it cannot set variables for the code after it) to the
+# part that shows the final screen.
+_STATUS_FILE="$TMPDIR_ROOT/coverswap-install-status.$$"
+_SUMMARY_FILE="$TMPDIR_ROOT/coverswap-install-summary.$$"
+
+# Path of this script, so it can delete itself after a successful install.
+SCRIPT_PATH="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/$(basename "$0")"
+
+# dialog needs TERM; EmulationStation may launch ports without it.
+: "${TERM:=linux}"
+
+# The visible console, following Batocera's own scripts (S02resize):
+# fgconsole tells which tty is active; fallback is tty1, then /dev/tty.
+console_ativa() {
+    _n=""
+    if command -v fgconsole >/dev/null 2>&1; then
+        _n=$(fgconsole 2>/dev/null)
+    fi
+    if [ -n "$_n" ] && [ -c "/dev/tty$_n" ]; then
+        echo "/dev/tty$_n"
+    elif [ -c /dev/tty1 ]; then
+        echo "/dev/tty1"
+    elif [ -c /dev/tty ]; then
+        echo "/dev/tty"
+    else
+        echo ""
     fi
 }
-
-
-# Print an error, wait so it can be read, and exit.
-erro_sair() {
-    echo ""
-    echo "ERROR: $1"
-    pausa
-    exit 1
-}
+CONSOLA=$(console_ativa)
 
 
 # Download a URL to a file. Tries curl, then wget, then python3.
@@ -129,105 +152,218 @@ PYEOF
 }
 
 
-echo "Install CoverSwap"
-echo "================="
-echo ""
-
-# 1. Are we on the device?
-if [ ! -d "$USERDATA" ]; then
-    erro_sair "$USERDATA not found. This installer must run ON the device (Batocera / Knulli)."
-fi
-
-# 2. Do we have a way to download?
-if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1 \
-        && ! command -v python3 >/dev/null 2>&1; then
-    erro_sair "no curl, wget or python3 found on this device. Cannot download CoverSwap."
-fi
-if ! command -v tar >/dev/null 2>&1; then
-    erro_sair "tar was not found on this device. Cannot unpack CoverSwap."
-fi
-
-# 3. Is there network? (And is the download there?)
-echo "Checking the connection..."
-_rede=$(checar_rede)
-case "$_rede" in
-    OK)
-        echo "Connection OK."
-        ;;
-    NOTFOUND)
-        erro_sair "the CoverSwap download was not found ($TARBALL_URL). The repository may still be private — until it is public, install with instalar.sh over SSH instead (see the README)."
-        ;;
-    NOTESTED)
-        echo "Could not test the connection. Trying the download anyway..."
-        ;;
-    *)
-        erro_sair "no network connection (could not reach $TARBALL_URL). Check the Wi-Fi and run Install CoverSwap again."
-        ;;
-esac
-
-# 4. Download the latest CoverSwap (main branch) to a temp folder.
-TMP=$(mktemp -d "$TMPDIR_ROOT/coverswap-install.XXXXXX" 2>/dev/null) || {
-    TMP="$TMPDIR_ROOT/coverswap-install.$$"
-    mkdir -p "$TMP" || erro_sair "could not create a temp folder ($TMP)."
+# Save the final summary and the exit status, so the part after the
+# pipeline can show the result on screen.
+guardar_resultado() {
+    printf '%s' "$2" > "$_SUMMARY_FILE" 2>/dev/null
+    printf '%s' "$1" > "$_STATUS_FILE" 2>/dev/null
 }
-TGZ="$TMP/coverswap.tar.gz"
-echo "Downloading the latest CoverSwap..."
-if ! baixar "$TARBALL_URL" "$TGZ" || [ ! -s "$TGZ" ]; then
-    rm -rf "$TMP"
-    erro_sair "the download failed. Check the Wi-Fi and run Install CoverSwap again."
-fi
 
-# 5. Check the download really is a CoverSwap tarball with instalar.sh.
-if ! tar -tzf "$TGZ" 2>/dev/null | grep -q '/instalar.sh$'; then
-    rm -rf "$TMP"
-    erro_sair "the downloaded file is not a valid CoverSwap package (no instalar.sh inside). Try again."
-fi
-echo "Download OK. Unpacking..."
-tar -xzf "$TGZ" -C "$TMP" || {
-    rm -rf "$TMP"
-    erro_sair "could not unpack the download. Try again."
-}
-SRC=""
-for _d in "$TMP"/*/; do
-    if [ -f "${_d}instalar.sh" ]; then
-        SRC="$_d"
-        break
+
+# Build the final summary text (success or failure) and save it.
+resumo_final() {
+    if [ "$1" -eq 0 ]; then
+        _resumo="CoverSwap installed successfully!
+
+Open Ports > CoverSwap to use it.
+The first time, its assistant asks for
+your iiDB key and tests the connection.
+
+This installer will now delete itself.
+To install or update again, copy
+Install.CoverSwap.sh to roms/ports/ again.
+
+Full log: $LOG"
+    else
+        _resumo="CoverSwap installation FAILED.
+
+$2
+
+The installer was NOT deleted, so you
+can run it again from Ports.
+
+Full log: $LOG"
     fi
-done
-if [ -z "$SRC" ]; then
+    guardar_resultado "$1" "$_resumo"
+}
+
+
+# Print an error, save the final summary, and stop the installation.
+# The result screen is shown by the part after the pipeline.
+erro_sair() {
+    echo ""
+    echo "ERROR: $1"
+    resumo_final 1 "$1"
+    exit 1
+}
+
+
+# Show the final summary on screen and wait for a keypress, so the user
+# can read the result before EmulationStation goes back to the menu.
+# Uses dialog when available, otherwise plain text + read.
+mostrar_resumo() {
+    _texto="$1"
+    if [ -z "$COVER_NO_WAIT" ] && command -v dialog >/dev/null 2>&1 && [ -n "$CONSOLA" ]; then
+        if dialog --title "CoverSwap installer" --msgbox "$_texto" 18 66 < "$CONSOLA" > "$CONSOLA" 2>&1; then
+            clear > "$CONSOLA" 2>/dev/null || true
+            return 0
+        fi
+        # dialog failed — fall through to the text version
+    fi
+    if [ -z "$COVER_NO_WAIT" ]; then
+        if [ -n "$CONSOLA" ]; then
+            printf '%s\n\nPress any key to return to the menu...' "$_texto" > "$CONSOLA" 2>/dev/null
+            read -r _tecla < "$CONSOLA" 2>/dev/null || true
+            printf '\n' > "$CONSOLA" 2>/dev/null || true
+            clear > "$CONSOLA" 2>/dev/null || true
+        else
+            printf '%s\n\nPress any key to return to the menu...' "$_texto"
+            read -r _tecla 2>/dev/null || true
+            echo ""
+        fi
+    fi
+}
+
+
+main() {
+    echo "Install CoverSwap"
+    echo "================="
+    echo ""
+
+    # 1. Are we on the device?
+    if [ ! -d "$USERDATA" ]; then
+        erro_sair "$USERDATA not found. This installer must run ON the device (Batocera / Knulli)."
+    fi
+
+    # 2. Do we have a way to download?
+    if ! command -v curl >/dev/null 2>&1 && ! command -v wget >/dev/null 2>&1 \
+            && ! command -v python3 >/dev/null 2>&1; then
+        erro_sair "no curl, wget or python3 found on this device. Cannot download CoverSwap."
+    fi
+    if ! command -v tar >/dev/null 2>&1; then
+        erro_sair "tar was not found on this device. Cannot unpack CoverSwap."
+    fi
+
+    # A "please wait" box, so the screen is not just black while the
+    # installer downloads and installs (dialog draws on the console,
+    # like Batocera's own scripts do).
+    if command -v dialog >/dev/null 2>&1 && [ -n "$CONSOLA" ]; then
+        dialog --infobox "Installing CoverSwap...\nPlease wait." 5 40 < "$CONSOLA" > "$CONSOLA" 2>&1
+    fi
+
+    # 3. Is there network? (And is the download there?)
+    echo "Checking the connection..."
+    _rede=$(checar_rede)
+    case "$_rede" in
+        OK)
+            echo "Connection OK."
+            ;;
+        NOTFOUND)
+            erro_sair "the CoverSwap download was not found ($TARBALL_URL). Check the README for the current install instructions."
+            ;;
+        NOTESTED)
+            echo "Could not test the connection. Trying the download anyway..."
+            ;;
+        *)
+            erro_sair "no network connection (could not reach $TARBALL_URL). Check the Wi-Fi and run Install CoverSwap again."
+            ;;
+    esac
+
+    # 4. Download the latest CoverSwap (main branch) to a temp folder.
+    TMP=$(mktemp -d "$TMPDIR_ROOT/coverswap-install.XXXXXX" 2>/dev/null) || {
+        TMP="$TMPDIR_ROOT/coverswap-install.$$"
+        mkdir -p "$TMP" || erro_sair "could not create a temp folder ($TMP)."
+    }
+    TGZ="$TMP/coverswap.tar.gz"
+    echo "Downloading the latest CoverSwap..."
+    if ! baixar "$TARBALL_URL" "$TGZ" || [ ! -s "$TGZ" ]; then
+        rm -rf "$TMP"
+        erro_sair "the download failed. Check the Wi-Fi and run Install CoverSwap again."
+    fi
+
+    # 5. Check the download really is a CoverSwap tarball with instalar.sh.
+    if ! tar -tzf "$TGZ" 2>/dev/null | grep -q '/instalar.sh$'; then
+        rm -rf "$TMP"
+        erro_sair "the downloaded file is not a valid CoverSwap package (no instalar.sh inside). Try again."
+    fi
+    echo "Download OK. Unpacking..."
+    tar -xzf "$TGZ" -C "$TMP" || {
+        rm -rf "$TMP"
+        erro_sair "could not unpack the download. Try again."
+    }
+    SRC=""
+    for _d in "$TMP"/*/; do
+        if [ -f "${_d}instalar.sh" ]; then
+            SRC="$_d"
+            break
+        fi
+    done
+    if [ -z "$SRC" ]; then
+        rm -rf "$TMP"
+        erro_sair "could not find instalar.sh in the download. Try again."
+    fi
+
+    # 6. Run the installer that came with the download. It does the whole
+    #    installation (copies files, merges the gamelist with a backup).
+    #    It is called with stdin from /dev/null, so it never waits for an
+    #    answer: from the Ports menu there is no keyboard to answer with.
+    #    When a key is already installed it is kept; when there is none,
+    #    no key is set — the CoverSwap assistant asks for it the first
+    #    time you open the app.
+    echo ""
+    echo "Installing CoverSwap..."
+    echo ""
+    sh "$SRC/instalar.sh" "$SRC" < /dev/null
+    _rc=$?
+
+    # 7. Clean up the temp folder either way.
     rm -rf "$TMP"
-    erro_sair "could not find instalar.sh in the download. Try again."
+
+    if [ "$_rc" -ne 0 ]; then
+        erro_sair "the installation failed (installer exited with code $_rc). Try again."
+    fi
+
+    # 8. Done. The summary is shown on screen by the part after the
+    #    pipeline (and written to the log); it waits for a keypress.
+    resumo_final 0 ""
+    exit 0
+}
+
+
+# Run the installer. Everything it prints goes to the log file as well
+# as to the screen (tee), so a failure can be diagnosed afterwards.
+# The log folder is only created when /userdata exists: creating it
+# first would make the "are we on the device?" check pass anywhere.
+if [ -d "$USERDATA" ] && mkdir -p "$USERDATA/system/coverswap" 2>/dev/null; then
+    main 2>&1 | tee "$LOG"
+else
+    main 2>&1
 fi
 
-# 6. Run the installer that came with the download. It does the whole
-#    installation (copies files, merges the gamelist with a backup) and
-#    asks for the iiDB key when there is a terminal; from the Ports menu
-#    there is no terminal, so it skips the key — the CoverSwap assistant
-#    asks for it the first time you open the app.
-echo ""
-echo "Installing CoverSwap..."
-echo ""
-sh "$SRC/instalar.sh" "$SRC"
-_rc=$?
+_RC=$(cat "$_STATUS_FILE" 2>/dev/null)
+case "$_RC" in
+    ''|*[!0-9]*) _RC=1 ;;
+esac
+_RESUMO=$(cat "$_SUMMARY_FILE" 2>/dev/null)
+if [ -z "$_RESUMO" ]; then
+    if [ "$_RC" -eq 0 ]; then
+        _RESUMO="CoverSwap installed successfully!
 
-# 7. Clean up the temp folder either way.
-rm -rf "$TMP"
+Full log: $LOG"
+    else
+        _RESUMO="CoverSwap installation FAILED.
 
-if [ "$_rc" -ne 0 ]; then
-    erro_sair "the installation failed (installer exited with code $_rc). Try again."
+Full log: $LOG"
+    fi
 fi
+printf '%s\n' "$_RESUMO" >> "$LOG" 2>/dev/null || true
+mostrar_resumo "$_RESUMO"
 
-# 8. What to do next.
-echo ""
-echo "Install CoverSwap finished."
-echo ""
-echo "Next steps:"
-echo "  1. On the device, open the Start menu > Game Settings > Update Gamelists"
-echo "     so CoverSwap appears in Ports."
-echo "  2. Open Ports > CoverSwap. The first time, its assistant asks for"
-echo "     your iiDB key and tests the connection."
-echo "  3. Run Ports > Install CoverSwap again any time to update."
-echo ""
-echo "Returning to the menu..."
-pausa
-exit 0
+# On success the installer deletes itself, so the "Install CoverSwap"
+# entry disappears from Ports after updating the gamelists. On failure
+# it stays, so it can be run again.
+rm -f "$_STATUS_FILE" "$_SUMMARY_FILE"
+if [ "$_RC" -eq 0 ] && [ -f "$SCRIPT_PATH" ]; then
+    rm -f "$SCRIPT_PATH"
+fi
+exit "$_RC"
