@@ -15,6 +15,8 @@ How it works
     "Undo" option puts every original back.
   - Remembers what it downloaded (cache.json), so running it again only
     fetches what changed.
+  - Language: Settings > Idioma / Language (Português or English), saved in
+    config.json next to this file, so it is remembered next time.
   - Games iiDB is not sure about ("needs_choice") or does not know
     ("not_found") are left alone and listed in relatorio.txt.
 
@@ -46,6 +48,7 @@ PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'chave.txt')
 ARQ_CACHE = os.path.join(PASTA, 'cache.json')
+ARQ_CONFIG = os.path.join(PASTA, 'config.json')
 ARQ_RELATORIO = os.path.join(PASTA, 'relatorio.txt')
 ARQ_ES_INPUT = os.environ.get('CAPAS_ES_INPUT',
                               '/userdata/system/configs/emulationstation/es_input.cfg')
@@ -59,37 +62,137 @@ NAO_ACHADO_DIAS = 30      # "not_found" games are not asked again for this long
 IGNORAR = {'ports', 'pygame', 'imageviewer', 'recordings', 'library', 'tools', 'emulators', 'mpv'}
 
 
-# ---------------------------------------------------------------- texts (pt-BR)
-T = {
-    'titulo': 'CoverSwap',
-    'sub': 'Troca as capas dos jogos pelas do iiDB (iisu.network)',
-    'trocar': 'Trocar todas as capas',
-    'simular': 'Simular (mostra o que mudaria, sem trocar)',
-    'desfazer': 'Desfazer (voltar as capas originais)',
-    'sair': 'Sair',
-    'sem_chave': 'Chave do iiDB não encontrada. Coloque sua chave no arquivo:',
-    'chave_invalida': 'A chave do iiDB foi recusada. Confira o arquivo chave.txt.',
-    'conectando': 'Conectando ao iiDB...',
-    'sem_rede': 'Sem conexão com o iiDB. Confira o Wi-Fi.',
-    'plano': 'Conta iiDB: plano {tier}',
-    'lendo': 'Lendo as listas de jogos...',
-    'jogos': '{n} jogos com capa em {s} sistemas',
-    'sistema': '{sis}: {i} de {n}',
-    'fim': 'Pronto!',
-    'fim_sim': 'Simulação concluída: nada foi trocado.',
-    'resumo': 'Trocadas: {trocadas}   Iguais: {iguais}   Sem capa no iiDB: {sem_capa}',
-    'resumo2': 'Não encontrados: {nao_achados}   Incertos: {incertos}   Erros: {erros}',
-    'relatorio': 'Detalhes em relatorio.txt. Reinicie o EmulationStation para ver as capas novas.',
-    'desfeito': 'Capas originais de volta: {n}',
-    'cancelar': 'Aperte B para parar',
-    'cancelar_qualquer': 'Aperte qualquer botão para parar',
-    'cancelado': 'Parado. O que já foi trocado continua trocado.',
-    'aguarde_limite': 'Limite de pedidos do iiDB: aguardando {s} s...',
-    'botao': 'Aperte qualquer botão para voltar',
-    'confirma': 'Trocar todas as capas? (as originais ficam guardadas)',
-    'sim': 'Sim, trocar',
-    'nao': 'Não, voltar',
+# ---------------------------------------------------------------- texts
+# Every string the user sees lives here, in each language. `T` always holds
+# the active language; `definir_idioma()` switches it. New languages only
+# need a new entry in TRADUCOES and in IDIOMAS.
+TRADUCOES = {
+    'pt-BR': {
+        'titulo': 'CoverSwap',
+        'sub': 'Troca as capas dos jogos pelas do iiDB (iisu.network)',
+        'trocar': 'Trocar todas as capas',
+        'simular': 'Simular (mostra o que mudaria, sem trocar)',
+        'desfazer': 'Desfazer (voltar as capas originais)',
+        'config': 'Configurações',
+        'idioma': 'Idioma / Language',
+        'voltar': 'Voltar',
+        'idioma_atual': 'Idioma atual: {idioma}',
+        'sair': 'Sair',
+        'sem_chave': 'Chave do iiDB não encontrada. Coloque sua chave no arquivo:',
+        'chave_invalida': 'A chave do iiDB foi recusada. Confira o arquivo chave.txt.',
+        'conectando': 'Conectando ao iiDB...',
+        'sem_rede': 'Sem conexão com o iiDB. Confira o Wi-Fi.',
+        'plano': 'Conta iiDB: plano {tier}',
+        'lendo': 'Lendo as listas de jogos...',
+        'jogos': '{n} jogos com capa em {s} sistemas',
+        'sistema': '{sis}: {i} de {n}',
+        'fim': 'Pronto!',
+        'fim_sim': 'Simulação concluída: nada foi trocado.',
+        'resumo': 'Trocadas: {trocadas}   Iguais: {iguais}   Sem capa no iiDB: {sem_capa}',
+        'resumo2': 'Não encontrados: {nao_achados}   Incertos: {incertos}   Erros: {erros}',
+        'relatorio': 'Detalhes em relatorio.txt. Reinicie o EmulationStation para ver as capas novas.',
+        'desfeito': 'Capas originais de volta: {n}',
+        'cancelar': 'Aperte B para parar',
+        'cancelar_qualquer': 'Aperte qualquer botão para parar',
+        'cancelado': 'Parado. O que já foi trocado continua trocado.',
+        'aguarde_limite': 'Limite de pedidos do iiDB: aguardando {s} s...',
+        'botao': 'Aperte qualquer botão para voltar',
+        'confirma': 'Trocar todas as capas? (as originais ficam guardadas)',
+        'sim': 'Sim, trocar',
+        'nao': 'Não, voltar',
+        'rel_erro': 'ERRO',
+        'rel_nao_achado': 'NÃO ACHADO',
+        'rel_incerto': 'INCERTO',
+        'rel_sem_capa': 'SEM CAPA',
+        'rel_trocaria': 'TROCARIA',
+        'rel_trocada': 'TROCADA',
+        'opcoes': 'opções',
+        'simulacao': ' (simulação)',
+        'relatorio_rodape': 'Capas: iiDB (https://iidb.iisu.network). '
+                            'As artes pertencem aos respectivos donos.',
+        'aviso_sem_botao': 'AVISO   Sem botão "b" em es_input.cfg: '
+                           'qualquer botão cancela o download.',
+    },
+    'en': {
+        'titulo': 'CoverSwap',
+        'sub': 'Swaps your game covers for the iiDB ones (iisu.network)',
+        'trocar': 'Replace all covers',
+        'simular': 'Simulate (shows what would change, without replacing)',
+        'desfazer': 'Undo (restore the original covers)',
+        'config': 'Settings',
+        'idioma': 'Idioma / Language',
+        'voltar': 'Back',
+        'idioma_atual': 'Current language: {idioma}',
+        'sair': 'Exit',
+        'sem_chave': 'iiDB key not found. Put your key in the file:',
+        'chave_invalida': 'The iiDB key was rejected. Check the chave.txt file.',
+        'conectando': 'Connecting to iiDB...',
+        'sem_rede': 'No connection to iiDB. Check the Wi-Fi.',
+        'plano': 'iiDB account: {tier} plan',
+        'lendo': 'Reading the game lists...',
+        'jogos': '{n} games with covers in {s} systems',
+        'sistema': '{sis}: {i} of {n}',
+        'fim': 'Done!',
+        'fim_sim': 'Simulation finished: nothing was replaced.',
+        'resumo': 'Replaced: {trocadas}   Unchanged: {iguais}   No cover on iiDB: {sem_capa}',
+        'resumo2': 'Not found: {nao_achados}   Uncertain: {incertos}   Errors: {erros}',
+        'relatorio': 'Details in relatorio.txt. Restart EmulationStation to see the new covers.',
+        'desfeito': 'Original covers restored: {n}',
+        'cancelar': 'Press B to stop',
+        'cancelar_qualquer': 'Press any button to stop',
+        'cancelado': 'Stopped. Covers already replaced stay replaced.',
+        'aguarde_limite': 'iiDB request limit: waiting {s} s...',
+        'botao': 'Press any button to go back',
+        'confirma': 'Replace all covers? (the originals are kept safe)',
+        'sim': 'Yes, replace',
+        'nao': 'No, go back',
+        'rel_erro': 'ERROR',
+        'rel_nao_achado': 'NOT FOUND',
+        'rel_incerto': 'UNCERTAIN',
+        'rel_sem_capa': 'NO COVER',
+        'rel_trocaria': 'WOULD REPLACE',
+        'rel_trocada': 'REPLACED',
+        'opcoes': 'options',
+        'simulacao': ' (simulation)',
+        'relatorio_rodape': 'Covers: iiDB (https://iidb.iisu.network). '
+                            'The artwork belongs to its respective owners.',
+        'aviso_sem_botao': 'WARNING   No "b" button in es_input.cfg: '
+                           'any button cancels the download.',
+    },
 }
+IDIOMAS = [('pt-BR', 'Português'), ('en', 'English')]
+IDIOMA_PADRAO = 'pt-BR'
+T = TRADUCOES[IDIOMA_PADRAO]
+IDIOMA_ATUAL = IDIOMA_PADRAO
+
+
+def definir_idioma(codigo):
+    """Switches the active language (falls back to pt-BR if unknown)."""
+    global T, IDIOMA_ATUAL
+    if codigo not in TRADUCOES:
+        codigo = IDIOMA_PADRAO
+    T = TRADUCOES[codigo]
+    IDIOMA_ATUAL = codigo
+    return codigo
+
+
+def ler_config():
+    try:
+        with open(ARQ_CONFIG, encoding='utf-8') as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
+def gravar_config(cfg):
+    with open(ARQ_CONFIG + '.novo', 'w', encoding='utf-8') as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    os.replace(ARQ_CONFIG + '.novo', ARQ_CONFIG)
+
+
+CONFIG = ler_config()
+definir_idioma(CONFIG.get('idioma', IDIOMA_PADRAO))
 
 
 # ---------------------------------------------------------------- iiDB API
@@ -300,7 +403,7 @@ def processar(api, simular, progresso, parar):
             raise
         except Exception as e:  # noqa: BLE001 - network/server: report and go on
             cont['erros'] += len(lote)
-            linhas += [f"ERRO   {s}  {j['nome']}: {e}" for _, s, j in lote]
+            linhas += [f"{T['rel_erro']}  {s}  {j['nome']}: {e}" for _, s, j in lote]
             feitos += len(lote)
             continue
         for (chave, sistema, jogo), res in zip(lote, resultados):
@@ -311,20 +414,20 @@ def processar(api, simular, progresso, parar):
             if status == 'not_found':
                 cont['nao_achados'] += 1
                 cache[chave] = {'status': 'not_found', 'quando': agora}
-                linhas.append(f"NÃO ACHADO  {sistema}  {jogo['nome']}")
+                linhas.append(f"{T['rel_nao_achado']}  {sistema}  {jogo['nome']}")
                 continue
             if status == 'needs_choice':
                 cont['incertos'] += 1
-                linhas.append(f"INCERTO     {sistema}  {jogo['nome']} ({res.get('candidate_count', '?')} opções)")
+                linhas.append(f"{T['rel_incerto']}  {sistema}  {jogo['nome']} ({res.get('candidate_count', '?')} {T['opcoes']})")
                 continue
             if status != 'matched':
                 cont['erros'] += 1
-                linhas.append(f"ERRO        {sistema}  {jogo['nome']}: {json.dumps(res)[:200]}")
+                linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {json.dumps(res)[:200]}")
                 continue
             capas = (res.get('artwork') or {}).get('boxart') or []
             if not capas:
                 cont['sem_capa'] += 1
-                linhas.append(f"SEM CAPA    {sistema}  {jogo['nome']}")
+                linhas.append(f"{T['rel_sem_capa']}  {sistema}  {jogo['nome']}")
                 continue
             arte = capas[0]
             marca = f"{arte['id']}:{arte['revision']}"
@@ -333,7 +436,7 @@ def processar(api, simular, progresso, parar):
                 continue
             if simular:
                 cont['trocadas'] += 1
-                linhas.append(f"TROCARIA    {sistema}  {jogo['nome']}  <- {arte['url']}")
+                linhas.append(f"{T['rel_trocaria']}  {sistema}  {jogo['nome']}  <- {arte['url']}")
                 continue
             try:
                 dados = baixar(arte['url'])
@@ -341,10 +444,10 @@ def processar(api, simular, progresso, parar):
                 gravar_capa(dados, jogo['capa'], arte['url'])
                 cont['trocadas'] += 1
                 cache[chave] = {'status': 'matched', 'arte': marca}
-                linhas.append(f"TROCADA     {sistema}  {jogo['nome']}")
+                linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}")
             except Exception as e:  # noqa: BLE001
                 cont['erros'] += 1
-                linhas.append(f"ERRO        {sistema}  {jogo['nome']}: {e}")
+                linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {e}")
         if not simular:
             gravar_cache(cache)
         progresso(T['sistema'].format(sis=lote[-1][1], i=feitos, n=total), feitos, total)
@@ -355,11 +458,10 @@ def processar(api, simular, progresso, parar):
 def escrever_relatorio(cont, linhas, simular):
     with open(ARQ_RELATORIO, 'w', encoding='utf-8') as f:
         f.write(f"CoverSwap {VERSAO} - {time.strftime('%Y-%m-%d %H:%M')}"
-                f"{' (simulação)' if simular else ''}\n")
+                f"{T['simulacao'] if simular else ''}\n")
         f.write(T['resumo'].format(**cont) + '\n' + T['resumo2'].format(**cont) + '\n\n')
         f.write('\n'.join(sorted(linhas)) + '\n')
-        f.write('\nCapas: iiDB (https://iidb.iisu.network). '
-                'As artes pertencem aos respectivos donos.\n')
+        f.write('\n' + T['relatorio_rodape'] + '\n')
 
 
 def ler_chave():
@@ -540,6 +642,24 @@ class Tela:
         self.pg.display.flip()
 
 
+def configuracoes(tela):
+    """Settings screen: language selection, saved in config.json."""
+    while True:
+        nome_idioma = dict(IDIOMAS).get(IDIOMA_ATUAL, IDIOMA_ATUAL)
+        escolha = tela.menu([T['idioma'], T['voltar']],
+                            [T['idioma_atual'].format(idioma=nome_idioma)])
+        if escolha == 1:
+            return
+        opcoes = [(nome + (' ✓' if codigo == IDIOMA_ATUAL else ''))
+                  for codigo, nome in IDIOMAS]
+        opcoes.append(T['voltar'])
+        sel = tela.menu(opcoes)
+        if sel < len(IDIOMAS):
+            CONFIG['idioma'] = IDIOMAS[sel][0]
+            gravar_config(CONFIG)
+            definir_idioma(IDIOMAS[sel][0])
+
+
 def modo_tela(pg):
     tela = Tela(pg)
     estado = {'parar': False, 'aviso': ''}
@@ -550,9 +670,12 @@ def modo_tela(pg):
         return estado['parar']
 
     while True:
-        escolha = tela.menu([T['trocar'], T['simular'], T['desfazer'], T['sair']])
-        if escolha == 3:
+        escolha = tela.menu([T['trocar'], T['simular'], T['desfazer'], T['config'], T['sair']])
+        if escolha == 4:
             break
+        if escolha == 3:
+            configuracoes(tela)
+            continue
         if escolha == 2:
             tela.mensagem([T['desfeito'].format(n=desfazer())])
             continue
@@ -583,7 +706,7 @@ def modo_tela(pg):
             tela.mensagem([T['sem_rede']])
             continue
         if not tela.botoes_voltar:
-            linhas.append('AVISO   Sem botão "b" em es_input.cfg: qualquer botão cancela o download.')
+            linhas.append(T['aviso_sem_botao'])
         escrever_relatorio(cont, linhas, simular)
         topo = T['cancelado'] if parado else (T['fim_sim'] if simular else T['fim'])
         tela.mensagem([topo, T['resumo'].format(**cont), T['resumo2'].format(**cont), T['relatorio']])
@@ -597,3 +720,4 @@ if __name__ == '__main__':
         modo_texto(argumentos)
     else:
         modo_tela(pygame_ok)
+
