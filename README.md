@@ -35,14 +35,14 @@ Instalação
 
 Uso
 ---
-**Ports > CoverSwap.** Direcional para cima e para baixo escolhe; qualquer botão confirma.
+**Ports > CoverSwap.** Direcional para cima e para baixo escolhe; o botão de confirmação (A) escolhe a opção e o botão de voltar (B) volta ou sai.
 
 - **Trocar todas as capas**: troca as capas de todos os sistemas.
 - **Simular**: mostra no `relatorio.txt` o que seria trocado, sem trocar nada.
 - **Desfazer**: volta todas as capas originais.
 - **Configurações**: idioma do aplicativo (**Idioma / Language**: English ou Português,
-  padrão English) e o **Botão de voltar** (aperte o botão que para o download e volta
-  nas telas de mensagem), salvos em `config.json` e lembrados na próxima vez que abrir.
+  padrão English) e o **Botão de voltar** (aperte o botão que volta em tudo: menus,
+  telas de mensagem, e para o download), salvos em `config.json` e lembrados na próxima vez que abrir.
 
 Durante a troca, o botão de voltar (B) para o processo (o que já foi trocado continua trocado). O aplicativo descobre esse botão no arquivo `es_input.cfg` do EmulationStation; em aparelhos que não têm esse arquivo (como o Trimui Smart Pro com Knulli), defina o botão em **Configurações > Botão de voltar**. Sem botão definido, qualquer botão para o processo.
 No fim, reinicie o EmulationStation (**Start > Sair > Reiniciar EmulationStation**): ele

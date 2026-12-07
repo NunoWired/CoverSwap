@@ -17,11 +17,13 @@ How it works
     fetches what changed.
   - Language: Settings > Idioma / Language (Português or English), saved in
     config.json next to this file, so it is remembered next time.
-  - Back button: the button that stops a download and goes back on message
-    screens. Read from es_input.cfg when it exists, or set it in Settings >
-    Back button (press the button once); saved in config.json. Needed on
-    devices without es_input.cfg, like the Trimui Smart Pro with Knulli,
-    whose controls arrive as keyboard keys instead of joystick buttons.
+  - Back button (B): goes back everywhere — in menus it picks the last
+    option (Back, No or Exit), stops a download and goes back on message
+    screens; the confirm button (A) selects. Read from es_input.cfg when
+    it exists, or set it in Settings > Back button (press the button once);
+    saved in config.json. Needed on devices without es_input.cfg, like the
+    Trimui Smart Pro with Knulli, whose controls arrive as keyboard keys
+    instead of joystick buttons.
   - Games iiDB is not sure about ("needs_choice") or does not know
     ("not_found") are left alone and listed in relatorio.txt.
 
@@ -569,11 +571,13 @@ def ler_voltar_config(cfg=None):
 
 # ---------------------------------------------------------------- screen mode (pygame)
 class Tela:
-    """Full screen, any controller. D-pad / stick up and down move, any button
-    confirms. The back button cancels a download and goes back on message
-    screens: it comes from Settings (captured once, saved in config.json)
-    or, when not set there, from the action "b" in es_input.cfg. Without
-    either, any button cancels (old behaviour)."""
+    """Full screen, any controller. D-pad / stick up and down move, the
+    confirm button (A) selects and the back button (B) goes back: in menus
+    B picks the last option (Voltar, Não or Sair), in a download it stops,
+    and on message screens it goes back. The back button comes from Settings
+    (captured once, saved in config.json) or, when not set there, from the
+    action "b" in es_input.cfg. Without either, any button cancels (old
+    behaviour)."""
 
     def __init__(self, pg):
         self.pg = pg
@@ -702,9 +706,11 @@ class Tela:
                     sel = (sel - 1) % len(opcoes)
                 elif ev == 'baixo':
                     sel = (sel + 1) % len(opcoes)
-                elif ev in ('ok', 'voltar'):
+                elif ev == 'ok':
                     return sel
-                elif ev == 'sair':
+                elif ev in ('voltar', 'sair'):
+                    # B goes back, like Esc: every menu's last option is the
+                    # back / cancel / exit action (Voltar, Não, Sair).
                     return len(opcoes) - 1
             relogio.tick(30)
 
