@@ -207,7 +207,9 @@ Usage
   files in `roms/ports/` (`CoverSwap.sh`, `images/`), and also delivers
   the app images to `system/coverswap/` (`CoverSwap-thumb.png`,
   `CoverSwap-thumb-quadrado.png` and `CoverSwap-marquee.png`), and restarts the
-  app by itself. It never touches `gamelist.xml`, `key-iidb.txt`,
+  app by itself. It keeps the CoverSwap image you chose in Settings
+  (re-applied after the files are replaced, so a chosen square cover stays
+  square). It never touches `gamelist.xml`, `key-iidb.txt`,
   `config.json`, `cache.json`, `molduras/` or the original covers. Without
   internet, it says it couldn't check. In text mode (via SSH) there is no
   update option: it only exists in the app with a screen.
