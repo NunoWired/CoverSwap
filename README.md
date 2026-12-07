@@ -36,8 +36,13 @@ Sem SSH e sem terminal, como o PortMaster:
    item **Install CoverSwap** aparecer em **Ports**.
 4. Abra **Ports > Install CoverSwap** e espere. Ele baixa a versão mais recente do
    CoverSwap do GitHub e instala tudo (é o mesmo instalador do passo abaixo, só
-   que sem SSH). No fim, ele mostra uma tela com o resultado — o que foi instalado
-   ou o erro, se alguma coisa falhou — e espera você apertar uma tecla.
+   que sem SSH). No fim, ele mostra o resultado — o que foi instalado
+   ou o erro, se alguma coisa falhou — por alguns segundos e fecha sozinho.
+   Não precisa apertar nada: num aparelho só com controle não há tecla para
+   apertar, e a tela pode nem aparecer durante a instalação (no Trimui ela
+   fica preta o tempo todo). O sinal de que deu certo é o item
+   **Install CoverSwap** sumir do menu **Ports** (passo 5) e o registro em
+   `system/coverswap/install.log`.
 5. Depois de instalar com sucesso, o instalador se apaga sozinho: o item
    **Install CoverSwap** some do menu **Ports** depois de atualizar as listas de
    jogos. Para atualizar o CoverSwap depois, copie o arquivo de novo e rode outra vez.
@@ -47,7 +52,7 @@ Sem SSH e sem terminal, como o PortMaster:
 Detalhes:
 - O instalador precisa de internet e do repositório público para baixar (o download é
   feito sem login). Se o download ou a instalação falhar, ele mostra o motivo na tela
-  final e o instalador **não** se apaga, para você poder rodar de novo.
+  final (por alguns segundos) e o instalador **não** se apaga, para você poder rodar de novo.
 - Tudo o que o instalador faz fica registrado em `system/coverswap/install.log`
   (na pasta compartilhada, pasta `system/coverswap/`). Se alguma coisa der errado,
   esse é o arquivo para olhar — ou mandar para quem for ajudar.
