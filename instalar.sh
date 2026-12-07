@@ -1,0 +1,243 @@
+#!/bin/sh
+# CoverSwap installer — Batocera / Knulli.
+#
+# Installs CoverSwap on the device:
+#   - copies coverswap.py to /userdata/system/coverswap
+#   - copies CoverSwap.sh, gamelist.xml and images/ to /userdata/roms/ports
+#   - merges the CoverSwap game into roms/ports/gamelist.xml when one
+#     already exists (with a backup, never replacing the whole file)
+#   - asks for your iiDB API key, tests it, and saves it as chave.txt
+#
+# How to use:
+#   1. Get the CoverSwap files on the device, for example by copying the
+#      CoverSwap folder to the device's shared folder (\\KNULLI\share on
+#      Windows — it appears as /userdata on the device).
+#   2. Connect over SSH (user root, password linux) and run:
+#        sh /userdata/CoverSwap/instalar.sh
+#      or pass the folder with the files as an argument:
+#        sh instalar.sh /path/to/CoverSwap
+#
+# The key is only sent to the iiDB API (https://iidb-api.iisu.network),
+# the same as the app itself, and is never written anywhere else.
+# Files that already exist are backed up as *.bak before being replaced.
+#
+# For testing only: COVER_USERDATA overrides /userdata and COVER_API
+# overrides the iiDB API address.
+
+USERDATA="${COVER_USERDATA:-/userdata}"
+API_BASE="${COVER_API:-https://iidb-api.iisu.network/api/v1}"
+
+APP_DIR="$USERDATA/system/coverswap"
+PORTS_DIR="$USERDATA/roms/ports"
+
+
+# Back up a file that already exists (as file.bak), and say so.
+backup() {
+    if [ -f "$1" ]; then
+        cp "$1" "$1.bak"
+        echo "Backup: $1 -> $1.bak"
+    fi
+}
+
+
+# Install one file, backing up the old one first.
+install_file() {
+    backup "$2"
+    cp "$1" "$2"
+    echo "Installed: $2"
+}
+
+
+# Test an iiDB API key against GET /me/access.
+# Prints one word: OK, INVALID, WAIT, ERROR or NOTESTED.
+testar_chave() {
+    _chave="$1"
+    _codigo=""
+    if command -v curl >/dev/null 2>&1; then
+        _codigo=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+            -H "X-API-Key: $_chave" -H 'Accept: application/json' \
+            "$API_BASE/me/access" 2>/dev/null) || _codigo="000"
+    elif command -v python3 >/dev/null 2>&1; then
+        _codigo=$(python3 - "$API_BASE" "$_chave" <<'PYEOF' 2>/dev/null
+import sys, urllib.request, urllib.error
+try:
+    req = urllib.request.Request(sys.argv[1] + '/me/access',
+        headers={'X-API-Key': sys.argv[2], 'Accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        print(r.status)
+except urllib.error.HTTPError as e:
+    print(e.code)
+except Exception:
+    print('000')
+PYEOF
+)
+    else
+        echo "NOTESTED"
+        return 0
+    fi
+    case "$_codigo" in
+        200) echo "OK" ;;
+        401|403) echo "INVALID" ;;
+        429) echo "WAIT" ;;
+        *) echo "ERROR" ;;
+    esac
+}
+
+
+# Ask for the iiDB key, test it, and save it as chave.txt.
+# An empty answer skips this step; the key can be added later by hand.
+configurar_chave() {
+    if [ -f "$APP_DIR/chave.txt" ]; then
+        printf 'An iiDB key is already installed. Replace it? [y/N] '
+        read -r _resp
+        case "$_resp" in
+            y|Y) echo "OK, let's set a new key." ;;
+            *) echo "Keeping the existing key."; return 0 ;;
+        esac
+        backup "$APP_DIR/chave.txt"
+    fi
+    echo ""
+    echo "Your iiDB API key is needed to download covers."
+    echo "Create one at https://accounts.iisu.network (your profile)."
+    echo "The key is only sent to the iiDB API, never anywhere else."
+    _chave=""
+    while true; do
+        if [ -z "$_chave" ]; then
+            printf 'Paste your iiDB API key (Enter to skip): '
+            read -r _chave
+            _chave=$(printf '%s' "$_chave" | tr -d ' \t\r\n')
+            if [ -z "$_chave" ]; then
+                echo "No key set. You can add it later by creating this file:"
+                echo "  $APP_DIR/chave.txt"
+                echo "with the key on a single line."
+                return 0
+            fi
+        fi
+        printf 'Testing the key... '
+        _res=$(testar_chave "$_chave")
+        case "$_res" in
+            OK)
+                echo "valid!"
+                printf '%s\n' "$_chave" > "$APP_DIR/chave.txt"
+                echo "Key saved to $APP_DIR/chave.txt"
+                return 0
+                ;;
+            INVALID)
+                echo "rejected by iiDB. Check the key and try again."
+                _chave=""
+                ;;
+            WAIT)
+                echo "iiDB asked to wait (rate limit). Trying again in 10 seconds..."
+                sleep 10
+                ;;
+            NOTESTED)
+                echo "could not test (no curl or python3). Saving the key untested."
+                printf '%s\n' "$_chave" > "$APP_DIR/chave.txt"
+                echo "Key saved to $APP_DIR/chave.txt"
+                return 0
+                ;;
+            *)
+                echo "network error. Check the connection and try again."
+                _chave=""
+                ;;
+        esac
+    done
+}
+
+
+echo "CoverSwap installer"
+echo "==================="
+echo ""
+
+# 1. Are we on the device?
+if [ ! -d "$USERDATA" ]; then
+    echo "ERROR: $USERDATA not found."
+    echo "This script must run ON the device (Batocera / Knulli) over SSH."
+    exit 1
+fi
+
+# 2. Where are the CoverSwap files? The argument wins; otherwise the
+#    folder the script itself is in.
+if [ -n "$1" ]; then
+    SRC="$1"
+else
+    SRC=$(dirname "$0")
+fi
+SRC=$(cd "$SRC" 2>/dev/null && pwd) || {
+    echo "ERROR: cannot find the folder: ${1:-$(dirname "$0")}"
+    exit 1
+}
+
+# 3. Check that all the files we need are there.
+FALTANDO=""
+for _f in coverswap.py ports/CoverSwap.sh ports/gamelist.xml \
+          ports/images/CoverSwap-thumb.png ports/images/CoverSwap-marquee.png; do
+    if [ ! -f "$SRC/$_f" ]; then
+        FALTANDO="$FALTANDO $_f"
+    fi
+done
+if [ -n "$FALTANDO" ]; then
+    echo "ERROR: these files are missing from $SRC:$FALTANDO"
+    echo "Copy the whole CoverSwap folder to the device and run the installer again."
+    exit 1
+fi
+
+# 4. The app needs python3 to run.
+if ! command -v python3 >/dev/null 2>&1; then
+    echo "WARNING: python3 was not found on this device. CoverSwap needs it to run."
+fi
+
+# 5. Install the app and the Ports entry.
+mkdir -p "$APP_DIR" "$PORTS_DIR/images"
+install_file "$SRC/coverswap.py" "$APP_DIR/coverswap.py"
+install_file "$SRC/ports/CoverSwap.sh" "$PORTS_DIR/CoverSwap.sh"
+chmod +x "$PORTS_DIR/CoverSwap.sh"
+install_file "$SRC/ports/images/CoverSwap-thumb.png" "$PORTS_DIR/images/CoverSwap-thumb.png"
+install_file "$SRC/ports/images/CoverSwap-marquee.png" "$PORTS_DIR/images/CoverSwap-marquee.png"
+
+# 6. Ports gamelist: copy it when there is none, merge the CoverSwap game
+#    into it when there is one (never replace the whole file).
+if [ ! -f "$PORTS_DIR/gamelist.xml" ]; then
+    cp "$SRC/ports/gamelist.xml" "$PORTS_DIR/gamelist.xml"
+    echo "Installed: $PORTS_DIR/gamelist.xml"
+elif grep -q '<path>./CoverSwap.sh</path>' "$PORTS_DIR/gamelist.xml"; then
+    echo "CoverSwap is already in $PORTS_DIR/gamelist.xml — nothing to merge."
+else
+    backup "$PORTS_DIR/gamelist.xml"
+    BLOCO=$(mktemp 2>/dev/null || echo "/tmp/coverswap-bloco.$$")
+    sed -n '/<game>/,/<\/game>/p' "$SRC/ports/gamelist.xml" > "$BLOCO"
+    if awk -v blkfile="$BLOCO" '
+            BEGIN { while ((getline l < blkfile) > 0) bloco = bloco l "\n" }
+            /<\/gameList>/ && !feito { printf "%s", bloco; feito = 1 }
+            { print }
+        ' "$PORTS_DIR/gamelist.xml" > "$PORTS_DIR/gamelist.xml.novo"; then
+        mv "$PORTS_DIR/gamelist.xml.novo" "$PORTS_DIR/gamelist.xml"
+    else
+        rm -f "$PORTS_DIR/gamelist.xml.novo"
+    fi
+    rm -f "$BLOCO"
+    if grep -q '<path>./CoverSwap.sh</path>' "$PORTS_DIR/gamelist.xml"; then
+        echo "Merged CoverSwap into $PORTS_DIR/gamelist.xml (backup: gamelist.xml.bak)."
+    else
+        cp "$PORTS_DIR/gamelist.xml.bak" "$PORTS_DIR/gamelist.xml"
+        echo "WARNING: could not merge into $PORTS_DIR/gamelist.xml (no </gameList> found)."
+        echo "Nothing was changed. Please merge the CoverSwap <game> block from"
+        echo "ports/gamelist.xml into $PORTS_DIR/gamelist.xml by hand."
+    fi
+fi
+
+# 7. iiDB key (tested before saving).
+echo ""
+configurar_chave
+
+# 8. What to do next.
+echo ""
+echo "Done! CoverSwap is installed."
+echo ""
+echo "Next steps:"
+echo "  1. On the device, open the Start menu > Game Settings > Update Gamelists"
+echo "     so CoverSwap appears in Ports."
+echo "  2. Open Ports > CoverSwap and enjoy."
+echo ""
+echo "If CoverSwap does not appear, restart EmulationStation"
+echo "(Start > Quit > Restart EmulationStation) and try again."
