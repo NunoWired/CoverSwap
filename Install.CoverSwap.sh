@@ -11,11 +11,12 @@
 #   3. On the device: Start > Game Settings > Update Gamelists, so the
 #      "Install CoverSwap" entry shows up in Ports.
 #   4. Open Ports > Install CoverSwap and wait. It downloads the latest
-#      CoverSwap from GitHub and installs it. At the end it shows a
-#      result screen (what was installed, or the error) and waits for a
-#      keypress. After a successful install it deletes itself, so the
-#      "Install CoverSwap" entry disappears from Ports; copy the file
-#      again any time to install or update.
+#      CoverSwap from GitHub and installs it. At the end it shows the
+#      result (what was installed, or the error) for a few seconds and
+#      closes BY ITSELF — it never waits for a keypress, because a
+#      handheld has no keyboard. After a successful install it deletes
+#      itself, so the "Install CoverSwap" entry disappears from Ports;
+#      copy the file again any time to install or update.
 #
 # What it does:
 #   - downloads the latest CoverSwap (main branch) from GitHub
@@ -27,8 +28,15 @@
 # assistant asks for the key and tests the connection.
 #
 # The result screen uses `dialog` (the same tool Batocera's own scripts
-# use, e.g. S02resize) when it is available, on the active console; if
-# there is no dialog, it prints the result and waits for a keypress.
+# use, e.g. S02resize) with --timeout when it is available, on the active
+# console; if there is no dialog, it prints the result and sleeps a few
+# seconds instead. It NEVER waits for a key: on the Trimui the result
+# screen was invisible (black screen the whole time) and the old version
+# waited forever for a key nobody could press, so the installer looked
+# frozen. Since the screen may not be visible at all when a port runs,
+# the reliable signs of success are the "Install CoverSwap" entry
+# disappearing from Ports (after updating the gamelists) and the log at
+# system/coverswap/install.log.
 #
 # NOTE on the executable bit: files copied to the device over the network
 # share arrive without the executable bit (Batocera's Samba share creates
@@ -45,7 +53,7 @@
 #
 # For testing only: COVER_USERDATA overrides /userdata,
 # COVER_TARBALL_URL overrides the download URL, and COVER_NO_WAIT=1
-# skips the wait for a keypress at the end (so automated tests do not wait).
+# skips the result screen at the end (so automated tests do not wait).
 
 USERDATA="${COVER_USERDATA:-/userdata}"
 TARBALL_URL="${COVER_TARBALL_URL:-https://codeload.github.com/NunoWired/coverswap/tar.gz/refs/heads/main}"
@@ -100,9 +108,10 @@ baixar() {
         return $?
     elif command -v python3 >/dev/null 2>&1; then
         python3 - "$_url" "$_dest" <<'PYEOF' 2>/dev/null
-import sys, urllib.request, urllib.error
+import sys, urllib.request
 try:
-    urllib.request.urlretrieve(sys.argv[1], sys.argv[2])
+    with urllib.request.urlopen(sys.argv[1], timeout=60) as r, open(sys.argv[2], 'wb') as f:
+        f.write(r.read())
 except Exception:
     sys.exit(1)
 PYEOF
@@ -173,6 +182,7 @@ This installer will now delete itself.
 To install or update again, copy
 Install.CoverSwap.sh to roms/ports/ again.
 
+This window closes by itself in a few seconds.
 Full log: $LOG"
     else
         _resumo="CoverSwap installation FAILED.
@@ -182,6 +192,7 @@ $2
 The installer was NOT deleted, so you
 can run it again from Ports.
 
+This window closes by itself in a few seconds.
 Full log: $LOG"
     fi
     guardar_resultado "$1" "$_resumo"
@@ -198,29 +209,34 @@ erro_sair() {
 }
 
 
-# Show the final summary on screen and wait for a keypress, so the user
-# can read the result before EmulationStation goes back to the menu.
-# Uses dialog when available, otherwise plain text + read.
+# Show the final summary on screen for a few seconds, then close by
+# itself — it NEVER waits for a keypress. A handheld has no keyboard,
+# and on the Trimui the result screen was invisible (black screen the
+# whole time), so the old version waited forever for a key nobody could
+# press and the installer looked frozen. Uses dialog with --timeout
+# when available, otherwise plain text + sleep.
 mostrar_resumo() {
     _texto="$1"
-    if [ -z "$COVER_NO_WAIT" ] && command -v dialog >/dev/null 2>&1 && [ -n "$CONSOLA" ]; then
-        if dialog --title "CoverSwap installer" --msgbox "$_texto" 18 66 < "$CONSOLA" > "$CONSOLA" 2>&1; then
+    if [ -z "$COVER_NO_WAIT" ]; then
+        if command -v dialog >/dev/null 2>&1 && [ -n "$CONSOLA" ]; then
+            # --timeout closes the box by itself after 10 seconds, with
+            # or without a keypress. Whatever dialog returns (OK pressed,
+            # timeout, or error), we are done — never fall through to
+            # another wait.
+            dialog --timeout 10 --title "CoverSwap installer" --msgbox "$_texto" 19 66 < "$CONSOLA" > "$CONSOLA" 2>&1
             clear > "$CONSOLA" 2>/dev/null || true
             return 0
         fi
-        # dialog failed — fall through to the text version
-    fi
-    if [ -z "$COVER_NO_WAIT" ]; then
+        # No dialog: print the result (to the screen and to the console,
+        # if there is one) and pause 10 seconds. sleep always ends by
+        # itself — no read, because dash's read has no -t and a plain
+        # read would wait forever.
+        printf '%s\n\nClosing by itself in a few seconds...\n' "$_texto"
         if [ -n "$CONSOLA" ]; then
-            printf '%s\n\nPress any key to return to the menu...' "$_texto" > "$CONSOLA" 2>/dev/null
-            read -r _tecla < "$CONSOLA" 2>/dev/null || true
-            printf '\n' > "$CONSOLA" 2>/dev/null || true
+            printf '%s\n\nClosing by itself in a few seconds...\n' "$_texto" > "$CONSOLA" 2>/dev/null || true
             clear > "$CONSOLA" 2>/dev/null || true
-        else
-            printf '%s\n\nPress any key to return to the menu...' "$_texto"
-            read -r _tecla 2>/dev/null || true
-            echo ""
         fi
+        sleep 10
     fi
 }
 
@@ -324,7 +340,8 @@ main() {
     fi
 
     # 8. Done. The summary is shown on screen by the part after the
-    #    pipeline (and written to the log); it waits for a keypress.
+    #    pipeline (and written to the log); it shows for a few seconds
+    #    and closes by itself.
     resumo_final 0 ""
     exit 0
 }
