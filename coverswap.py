@@ -24,6 +24,9 @@ How it works
     saved in config.json. Needed on devices without es_input.cfg, like the
     Trimui Smart Pro with Knulli, whose controls arrive as keyboard keys
     instead of joystick buttons.
+  - Frames: the platform border (platform_border from iiDB, one per
+    system) is pasted over each cover before saving it; Settings >
+    Molduras switches frames off, and borders are cached in molduras/.
   - Games iiDB is not sure about ("needs_choice") or does not know
     ("not_found") are left alone and listed in relatorio.txt.
 
@@ -57,6 +60,7 @@ ARQ_CHAVE = os.path.join(PASTA, 'chave.txt')
 ARQ_CACHE = os.path.join(PASTA, 'cache.json')
 ARQ_CONFIG = os.path.join(PASTA, 'config.json')
 ARQ_RELATORIO = os.path.join(PASTA, 'relatorio.txt')
+PASTA_MOLDURAS = os.path.join(PASTA, 'molduras')
 ARQ_ES_INPUT = os.environ.get('CAPAS_ES_INPUT',
                               '/userdata/system/configs/emulationstation/es_input.cfg')
 API = os.environ.get('CAPAS_API', 'https://iidb-api.iisu.network/api/v1')
@@ -91,6 +95,14 @@ TRADUCOES = {
         'voltar_botoes_n': 'botões {ids}',
         'voltar_tecla_n': 'tecla {nome}',
         'voltar_nao_definido': 'não definido (qualquer botão cancela)',
+        'molduras': 'Molduras',
+        'molduras_atual': 'Molduras: {estado}',
+        'ligado': 'Ligado',
+        'desligado': 'Desligado',
+        'rel_moldura': 'MOLDURA',
+        'rel_sem_moldura': 'SEM MOLDURA',
+        'resumo_moldura': 'Molduras: {com} sistemas com moldura, {sem} sem',
+        'com_moldura': ' + moldura',
         'idioma_atual': 'Idioma atual: {idioma}',
         'sair': 'Sair',
         'sem_chave': 'Chave do iiDB não encontrada. Coloque sua chave no arquivo:',
@@ -147,6 +159,14 @@ TRADUCOES = {
         'voltar_botoes_n': 'buttons {ids}',
         'voltar_tecla_n': 'key {nome}',
         'voltar_nao_definido': 'not set (any button cancels)',
+        'molduras': 'Frames',
+        'molduras_atual': 'Frames: {estado}',
+        'ligado': 'On',
+        'desligado': 'Off',
+        'rel_moldura': 'FRAME',
+        'rel_sem_moldura': 'NO FRAME',
+        'resumo_moldura': 'Frames: {com} systems with a frame, {sem} without',
+        'com_moldura': ' + frame',
         'idioma_atual': 'Current language: {idioma}',
         'sair': 'Exit',
         'sem_chave': 'iiDB key not found. Put your key in the file:',
@@ -222,6 +242,11 @@ CONFIG = ler_config()
 definir_idioma(CONFIG.get('idioma', IDIOMA_PADRAO))
 
 
+def molduras_ligadas():
+    """Frames on by default; Settings > Molduras switches them off."""
+    return bool(CONFIG.get('molduras', True))
+
+
 # ---------------------------------------------------------------- iiDB API
 class ErroChave(Exception):
     pass
@@ -268,6 +293,13 @@ class Api:
 
     def resolver(self, pedidos):
         return self._pedido('POST', '/resolve/batch', {'lookups': pedidos})['results']
+
+    def resolver_plataformas(self, sistemas):
+        lookups = [{'console_id': s, 'artwork': 'recommended',
+                    'slots': ['platform_border'], 'candidates_per_slot': 1}
+                   for s in sistemas]
+        return self._pedido('POST', '/resolve/platforms/batch',
+                            {'lookups': lookups})['results']
 
 
 def baixar(url):
@@ -333,9 +365,25 @@ def _pg():
     return _pygame
 
 
-def gravar_capa(dados, destino, url):
+def colar_moldura(pg, img, moldura):
+    """Pastes the platform border over the cover, scaled to the cover size.
+    Borders are square and transparent (iiDB rule), so the cover shows
+    through the middle and only the frame edge covers it. Returns img."""
+    w, h = img.get_size()
+    if moldura.get_size() != (w, h):
+        try:
+            moldura = pg.transform.smoothscale(moldura, (w, h))
+        except ValueError:          # 8-bit images: smoothscale needs 24/32 bits
+            moldura = pg.transform.scale(moldura, (w, h))
+    img.blit(moldura, (0, 0))
+    return img
+
+
+def gravar_capa(dados, destino, url, moldura=None):
     """Saves the downloaded image over destino, in destino's format (png/jpg).
-    Uses pygame to convert and scale down; without it, only same-format files."""
+    Uses pygame to convert and scale down; without it, only same-format files.
+    With moldura (a pygame surface), the platform border is pasted over the
+    cover first; without pygame the cover is saved without a frame."""
     import io
     ext = os.path.splitext(destino)[1].lower()
     temp = destino + '.novo'
@@ -351,6 +399,8 @@ def gravar_capa(dados, destino, url):
                 img = pg.transform.smoothscale(img, novo)
             except ValueError:          # 8-bit images: smoothscale needs 24/32 bits
                 img = pg.transform.scale(img, novo)
+        if moldura is not None:
+            img = colar_moldura(pg, img, moldura)
         pg.image.save(img, temp + ext)
         os.replace(temp + ext, destino)
         return
@@ -402,6 +452,73 @@ def gravar_cache(cache):
     os.replace(ARQ_CACHE + '.novo', ARQ_CACHE)
 
 
+def buscar_molduras(api, sistemas, cache, simular, linhas):
+    """One platform border per system, resolved in batches of LOTE.
+
+    Returns (superficies, tem): superficies maps system -> the loaded
+    pygame surface (real runs only); tem is the set of systems that have
+    a border on iiDB. A border is downloaded once and kept in
+    molduras/<sistema>.png; the cache.json entry 'moldura:<sistema>'
+    (id:revision) tells whether the saved file is still current, so a
+    second run of the same system does not download it again. Systems
+    without a border are left alone, without error. A failed platform
+    lookup leaves every system without a border (logged, covers still
+    swap); an invalid key still raises ErroChave. Opaque "borders"
+    (no transparency) are ignored: pasting one would hide the cover."""
+    superficies = {}
+    tem = set()
+    if not sistemas:
+        return superficies, tem
+    try:
+        resultados = []
+        for i in range(0, len(sistemas), LOTE):
+            resultados += api.resolver_plataformas(sistemas[i:i + LOTE])
+    except ErroChave:
+        raise
+    except Exception as e:  # noqa: BLE001 - borders are optional, covers still swap
+        linhas.append(f"{T['rel_erro']}  {T['molduras']}: {e}")
+        return superficies, tem
+    pg = _pg()
+    for sistema, res in zip(sistemas, resultados):
+        bordas = (res.get('artwork') or {}).get('platform_border') or []
+        if not bordas:
+            continue
+        arte = bordas[0]
+        tem.add(sistema)
+        if simular or not pg:
+            continue
+        marca = f"{arte.get('id')}:{arte.get('revision')}"
+        arquivo = os.path.join(PASTA_MOLDURAS, sistema + '.png')
+        entrada = cache.get(f'moldura:{sistema}', {})
+        if entrada.get('marca') != marca or not os.path.isfile(arquivo):
+            try:
+                dados = baixar(arte['url'])
+                os.makedirs(PASTA_MOLDURAS, exist_ok=True)
+                with open(arquivo + '.novo', 'wb') as f:
+                    f.write(dados)
+                os.replace(arquivo + '.novo', arquivo)
+                cache[f'moldura:{sistema}'] = {'marca': marca}
+            except Exception as e:  # noqa: BLE001 - this system stays frameless
+                linhas.append(f"{T['rel_erro']}  {sistema}  {T['molduras']}: {e}")
+                tem.discard(sistema)
+                continue
+        try:
+            sup = pg.image.load(arquivo)
+        except Exception as e:  # noqa: BLE001 - corrupt cache file: drop it, retry next run
+            linhas.append(f"{T['rel_erro']}  {sistema}  {T['molduras']}: {e}")
+            tem.discard(sistema)
+            try:
+                os.remove(arquivo)
+            except OSError:
+                pass
+            continue
+        if not (sup.get_flags() & pg.SRCALPHA) and sup.get_colorkey() is None:
+            tem.discard(sistema)
+            continue
+        superficies[sistema] = sup
+    return superficies, tem
+
+
 def processar(api, simular, progresso, parar):
     """progresso(texto, feitos, total); parar() -> True to stop. Returns the counters."""
     cont = dict(trocadas=0, iguais=0, sem_capa=0, nao_achados=0, incertos=0, erros=0)
@@ -419,6 +536,15 @@ def processar(api, simular, progresso, parar):
         pendentes.append((chave, sistema, jogo))
     total = len(pendentes)
     feitos = 0
+    superficies, tem_moldura, aplicadas = {}, set(), set()
+    if molduras_ligadas() and pendentes:
+        sistemas = sorted({s for _, s, _ in pendentes})
+        superficies, tem_moldura = buscar_molduras(api, sistemas, cache, simular, linhas)
+        aplicadas = tem_moldura if simular else set(superficies)
+        for s in sistemas:
+            linhas.append(f"{T['rel_moldura'] if s in aplicadas else T['rel_sem_moldura']}  {s}")
+        linhas.append(T['resumo_moldura'].format(com=len(aplicadas),
+                                                 sem=len(sistemas) - len(aplicadas)))
     for i in range(0, total, LOTE):
         if parar():
             return cont, linhas, True
@@ -458,20 +584,24 @@ def processar(api, simular, progresso, parar):
                 continue
             arte = capas[0]
             marca = f"{arte['id']}:{arte['revision']}"
-            if cache.get(chave, {}).get('arte') == marca and os.path.exists(jogo['capa']):
+            com_moldura = sistema in aplicadas
+            if cache.get(chave, {}).get('arte') == marca and os.path.exists(jogo['capa']) \
+                    and cache.get(chave, {}).get('moldura', False) == com_moldura:
                 cont['iguais'] += 1
                 continue
             if simular:
                 cont['trocadas'] += 1
-                linhas.append(f"{T['rel_trocaria']}  {sistema}  {jogo['nome']}  <- {arte['url']}")
+                linhas.append(f"{T['rel_trocaria']}  {sistema}  {jogo['nome']}  <- {arte['url']}"
+                             f"{T['com_moldura'] if com_moldura else ''}")
                 continue
             try:
                 dados = baixar(arte['url'])
                 guardar_original(jogo['capa'])
-                gravar_capa(dados, jogo['capa'], arte['url'])
+                gravar_capa(dados, jogo['capa'], arte['url'], superficies.get(sistema))
                 cont['trocadas'] += 1
-                cache[chave] = {'status': 'matched', 'arte': marca}
-                linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}")
+                cache[chave] = {'status': 'matched', 'arte': marca, 'moldura': com_moldura}
+                linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}"
+                             f"{T['com_moldura'] if com_moldura else ''}")
             except Exception as e:  # noqa: BLE001
                 cont['erros'] += 1
                 linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {e}")
@@ -759,13 +889,15 @@ def descricao_voltar(tela):
 
 
 def configuracoes(tela):
-    """Settings screen: language and back-button selection, saved in config.json."""
+    """Settings screen: language, back button and frames, saved in config.json."""
     while True:
         nome_idioma = dict(IDIOMAS).get(IDIOMA_ATUAL, IDIOMA_ATUAL)
-        escolha = tela.menu([T['idioma'], T['botao_voltar'], T['voltar']],
+        estado_moldura = T['ligado'] if molduras_ligadas() else T['desligado']
+        escolha = tela.menu([T['idioma'], T['botao_voltar'], T['molduras'], T['voltar']],
                             [T['idioma_atual'].format(idioma=nome_idioma),
-                             T['voltar_atual'].format(botao=descricao_voltar(tela))])
-        if escolha == 2:
+                             T['voltar_atual'].format(botao=descricao_voltar(tela)),
+                             T['molduras_atual'].format(estado=estado_moldura)])
+        if escolha == 3:
             return
         if escolha == 0:
             opcoes = [(nome + (' ✓' if codigo == IDIOMA_ATUAL else ''))
@@ -776,6 +908,10 @@ def configuracoes(tela):
                 CONFIG['idioma'] = IDIOMAS[sel][0]
                 gravar_config(CONFIG)
                 definir_idioma(IDIOMAS[sel][0])
+            continue
+        if escolha == 2:
+            CONFIG['molduras'] = not molduras_ligadas()
+            gravar_config(CONFIG)
             continue
         capturado = tela.capturar_voltar()
         if capturado is not None:
