@@ -99,7 +99,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.3'
+VERSAO = '1.2.4'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -2589,8 +2589,10 @@ class Tela:
         per option. With `painel`, the CoverSwap cover shows on the
         right, like the mockup. With `painel_info`, the lines move to
         a panel on the right and the menu takes the left column, so
-        more rows fit on a small screen; `subtitulo` shows the green
-        subtitle under the title (main menu only)."""
+        more rows fit on a small screen; the panel ends on the same
+        line as the last menu card, above the footer pills, and text
+        that does not fit is cut inside it. `subtitulo` shows the
+        green subtitle under the title (main menu only)."""
         sel = 0
         inicio = 0
         relogio = self.pg.time.Clock()
@@ -2600,18 +2602,24 @@ class Tela:
         tam_icone = int(self.f.get_height() * 0.85)
         while True:
             y0 = self.fundo(subtitulo=subtitulo)
-            if painel_info is not None:
-                self._painel_info(painel_info, y0)
-            else:
+            passo = self.f.get_height() + 2 * pad + int(self.h * 0.01)
+            if painel_info is None:
                 for t in linhas_extra:
                     y0 = self.texto(t, y0, self.f_peq, COR_TEXTO_FRACO, centro=False)
                 y0 += int(self.h * 0.02)
-            passo = self.f.get_height() + 2 * pad + int(self.h * 0.01)
             max_vis = max(1, (self.h - y0 - int(self.h * 0.09)) // passo)
             if sel < inicio:
                 inicio = sel
             elif sel >= inicio + max_vis:
                 inicio = sel - max_vis + 1
+            if painel_info is not None:
+                # The panel is as tall as the menu: it ends on the
+                # same line as the last card drawn in this frame,
+                # above the footer pills. Text that does not fit is
+                # cut inside the panel, never into the footer.
+                n_vis = min(len(opcoes) - inicio, max_vis)
+                fim_menu = y0 + n_vis * passo - int(self.h * 0.01)
+                self._painel_info(painel_info, y0, fim_menu)
             for k, i in enumerate(range(inicio, min(len(opcoes), inicio + max_vis))):
                 y = y0 + k * passo
                 alt = self.f.get_height() + 2 * pad
@@ -2665,13 +2673,18 @@ class Tela:
             sup = self.pg.transform.scale(self.logo, novo)
         self.tela.blit(sup, (px + (pw - novo[0]) // 2, y0 + (ph - novo[1]) // 2))
 
-    def _painel_info(self, linhas, y0):
+    def _painel_info(self, linhas, y0, fim=None):
         """Info panel on the right: the current values (Settings) or
         the wizard steps, in a frosted card — always visible while
-        the menu on the left scrolls. Long lines wrap to the panel."""
+        the menu on the left scrolls. Long lines wrap to the panel.
+        The panel ends at `fim` (same line as the last menu card),
+        so it never reaches the footer pills; text that does not fit
+        is cut inside the panel."""
         px = int(self.w * 0.60)
         pw = int(self.w * 0.35)
-        ph = self.h - y0 - int(self.h * 0.09)
+        if fim is None:
+            fim = self.h - int(self.h * 0.09)
+        ph = fim - y0
         caixa = self.pg.Rect(px, y0, pw, ph)
         self.pg.draw.rect(self.tela, COR_CARTAO, caixa, border_radius=18)
         self.pg.draw.rect(self.tela, COR_BORDA_CARTAO, caixa, 2, border_radius=18)
