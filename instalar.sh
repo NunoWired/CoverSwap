@@ -9,7 +9,9 @@
 #   - copies CoverSwap.sh, gamelist.xml and images/ to /userdata/roms/ports
 #   - merges the CoverSwap game into roms/ports/gamelist.xml when one
 #     already exists (with a backup, never replacing the whole file)
-#   - asks for your iiDB API key, tests it, and saves it as chave.txt
+#   - asks for your iiDB API key, tests it, and saves it as key-iidb.txt
+#   - asks for your SteamGridDB API key (optional, second image
+#     source), tests it, and saves it as key-steamgriddb.txt
 #
 # How to use:
 #   1. Get the CoverSwap files on the device, for example by copying the
@@ -20,15 +22,18 @@
 #      or pass the folder with the files as an argument:
 #        sh instalar.sh /path/to/CoverSwap
 #
-# The key is only sent to the iiDB API (https://iidb-api.iisu.network),
-# the same as the app itself, and is never written anywhere else.
+# The keys are only sent to their own API (iiDB:
+# https://iidb-api.iisu.network; SteamGridDB:
+# https://www.steamgriddb.com/api/v2), the same as the app itself,
+# and are never written anywhere else.
 # Files that already exist are backed up as *.bak before being replaced.
 #
-# For testing only: COVER_USERDATA overrides /userdata and COVER_API
-# overrides the iiDB API address.
+# For testing only: COVER_USERDATA overrides /userdata, COVER_API
+# overrides the iiDB API address and COVER_SGDB_API the SteamGridDB one.
 
 USERDATA="${COVER_USERDATA:-/userdata}"
 API_BASE="${COVER_API:-https://iidb-api.iisu.network/api/v1}"
+SGDB_BASE="${COVER_SGDB_API:-https://www.steamgriddb.com/api/v2}"
 
 APP_DIR="$USERDATA/system/coverswap"
 PORTS_DIR="$USERDATA/roms/ports"
@@ -40,6 +45,21 @@ backup() {
         cp "$1" "$1.bak"
         echo "Backup: $1 -> $1.bak"
     fi
+}
+
+
+# Move an old key file to its new name (one-time migration): when the
+# new file does not exist yet and the old one does, move it and say so.
+# Returns 0 when it moved a file, 1 otherwise.
+migrar_chave() {
+    _antiga="$1"
+    _nova="$2"
+    if [ ! -f "$_nova" ] && [ -f "$_antiga" ]; then
+        mv "$_antiga" "$_nova"
+        echo "Your existing key was moved from $_antiga to $_nova."
+        return 0
+    fi
+    return 1
 }
 
 
@@ -87,17 +107,22 @@ PYEOF
 }
 
 
-# Ask for the iiDB key, test it, and save it as chave.txt.
+# Ask for the iiDB key, test it, and save it as key-iidb.txt.
 # An empty answer skips this step; the key can be added later by hand.
+# A key saved under the old name (chave.txt) is kept and moved to the
+# new name, without asking again.
 configurar_chave() {
-    if [ -f "$APP_DIR/chave.txt" ]; then
+    if [ -f "$APP_DIR/key-iidb.txt" ]; then
         printf 'An iiDB key is already installed. Replace it? [y/N] '
         read -r _resp
         case "$_resp" in
             y|Y) echo "OK, let's set a new key." ;;
             *) echo "Keeping the existing key."; return 0 ;;
         esac
-        backup "$APP_DIR/chave.txt"
+        backup "$APP_DIR/key-iidb.txt"
+    elif migrar_chave "$APP_DIR/chave.txt" "$APP_DIR/key-iidb.txt"; then
+        echo "Keeping the existing key."
+        return 0
     fi
     echo ""
     echo "Your iiDB API key is needed to download covers."
@@ -111,7 +136,7 @@ configurar_chave() {
             _chave=$(printf '%s' "$_chave" | tr -d ' \t\r\n')
             if [ -z "$_chave" ]; then
                 echo "No key set. You can add it later by creating this file:"
-                echo "  $APP_DIR/chave.txt"
+                echo "  $APP_DIR/key-iidb.txt"
                 echo "with the key on a single line."
                 return 0
             fi
@@ -121,8 +146,8 @@ configurar_chave() {
         case "$_res" in
             OK)
                 echo "valid!"
-                printf '%s\n' "$_chave" > "$APP_DIR/chave.txt"
-                echo "Key saved to $APP_DIR/chave.txt"
+                printf '%s\n' "$_chave" > "$APP_DIR/key-iidb.txt"
+                echo "Key saved to $APP_DIR/key-iidb.txt"
                 return 0
                 ;;
             INVALID)
@@ -135,8 +160,115 @@ configurar_chave() {
                 ;;
             NOTESTED)
                 echo "could not test (no curl or python3). Saving the key untested."
-                printf '%s\n' "$_chave" > "$APP_DIR/chave.txt"
-                echo "Key saved to $APP_DIR/chave.txt"
+                printf '%s\n' "$_chave" > "$APP_DIR/key-iidb.txt"
+                echo "Key saved to $APP_DIR/key-iidb.txt"
+                return 0
+                ;;
+            *)
+                echo "network error. Check the connection and try again."
+                _chave=""
+                ;;
+        esac
+    done
+}
+
+
+# Test a SteamGridDB API key with a simple search.
+# Prints one word: OK, INVALID, WAIT, ERROR or NOTESTED.
+testar_chave_sgdb() {
+    _chave="$1"
+    _codigo=""
+    if command -v curl >/dev/null 2>&1; then
+        _codigo=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 \
+            -H "Authorization: Bearer $_chave" -H 'Accept: application/json' \
+            "$SGDB_BASE/search/autocomplete/mario" 2>/dev/null) || _codigo="000"
+    elif command -v python3 >/dev/null 2>&1; then
+        _codigo=$(python3 - "$SGDB_BASE" "$_chave" <<'PYEOF' 2>/dev/null
+import sys, urllib.request, urllib.error
+try:
+    req = urllib.request.Request(sys.argv[1] + '/search/autocomplete/mario',
+        headers={'Authorization': 'Bearer ' + sys.argv[2], 'Accept': 'application/json'})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        print(r.status)
+except urllib.error.HTTPError as e:
+    print(e.code)
+except Exception:
+    print('000')
+PYEOF
+)
+    else
+        echo "NOTESTED"
+        return 0
+    fi
+    case "$_codigo" in
+        200) echo "OK" ;;
+        401|403) echo "INVALID" ;;
+        429) echo "WAIT" ;;
+        *) echo "ERROR" ;;
+    esac
+}
+
+
+# Ask for the SteamGridDB key, test it, and save it as
+# key-steamgriddb.txt. This key is optional: without it, the app
+# only uses iiDB. An empty answer skips this step; the key can be
+# added later by hand (or in the app's first-run assistant).
+# A key saved under the old name (chave-steamgriddb.txt) is kept and
+# moved to the new name, without asking again.
+configurar_chave_sgdb() {
+    if [ -f "$APP_DIR/key-steamgriddb.txt" ]; then
+        printf 'A SteamGridDB key is already installed. Replace it? [y/N] '
+        read -r _resp
+        case "$_resp" in
+            y|Y) echo "OK, let's set a new key." ;;
+            *) echo "Keeping the existing key."; return 0 ;;
+        esac
+        backup "$APP_DIR/key-steamgriddb.txt"
+    elif migrar_chave "$APP_DIR/chave-steamgriddb.txt" "$APP_DIR/key-steamgriddb.txt"; then
+        echo "Keeping the existing key."
+        return 0
+    fi
+    echo ""
+    echo "SteamGridDB is a second source of game images (optional)."
+    echo "Create a free key at https://www.steamgriddb.com (your account,"
+    echo "preferences page) and the app can also fetch covers, backgrounds,"
+    echo "logos and icons from there when iiDB has nothing for a game."
+    echo "The key is only sent to the SteamGridDB API, never anywhere else."
+    _chave=""
+    while true; do
+        if [ -z "$_chave" ]; then
+            printf 'Paste your SteamGridDB API key (Enter to skip): '
+            read -r _chave
+            _chave=$(printf '%s' "$_chave" | tr -d ' \t\r\n')
+            if [ -z "$_chave" ]; then
+                echo "No SteamGridDB key set. The app will only use iiDB."
+                echo "You can add the key later by creating this file:"
+                echo "  $APP_DIR/key-steamgriddb.txt"
+                echo "with the key on a single line."
+                return 0
+            fi
+        fi
+        printf 'Testing the key... '
+        _res=$(testar_chave_sgdb "$_chave")
+        case "$_res" in
+            OK)
+                echo "valid!"
+                printf '%s\n' "$_chave" > "$APP_DIR/key-steamgriddb.txt"
+                echo "Key saved to $APP_DIR/key-steamgriddb.txt"
+                return 0
+                ;;
+            INVALID)
+                echo "rejected by SteamGridDB. Check the key and try again."
+                _chave=""
+                ;;
+            WAIT)
+                echo "SteamGridDB asked to wait (rate limit). Trying again in 10 seconds..."
+                sleep 10
+                ;;
+            NOTESTED)
+                echo "could not test (no curl or python3). Saving the key untested."
+                printf '%s\n' "$_chave" > "$APP_DIR/key-steamgriddb.txt"
+                echo "Key saved to $APP_DIR/key-steamgriddb.txt"
                 return 0
                 ;;
             *)
@@ -240,7 +372,11 @@ fi
 echo ""
 configurar_chave
 
-# 8. What to do next.
+# 8. SteamGridDB key (optional, tested before saving).
+echo ""
+configurar_chave_sgdb
+
+# 9. What to do next.
 echo ""
 echo "Done! CoverSwap is installed."
 echo ""

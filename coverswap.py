@@ -65,7 +65,7 @@ How it works
   - Screen: dark Apple-style — near-black background, big title with
     a green subtitle, rounded menu cards (the selected one in blue),
     simple icons, and the cover of the game being processed next to
-    the progress bar. On the first run (no chave.txt yet), a short
+    the progress bar. On the first run (no key-iidb.txt yet), a short
     wizard explains where to create the iiDB key and tests the
     connection; it never asks for the key on the controller.
 
@@ -74,7 +74,7 @@ Usage
   Over SSH:      python3 coverswap.py --texto [--simular | --desfazer]
   Testing:       CAPAS_ROMS=/path/to/roms python3 coverswap.py --texto --simular
 
-The key goes in chave.txt, next to this file (one line). It is only sent to
+The key goes in key-iidb.txt, next to this file (one line). It is only sent to
 the iiDB API, never to the image server, and never written anywhere else.
 
 iiDB terms (iisu.network/terms, section 8): API access with the user's own
@@ -92,13 +92,15 @@ import sys
 import tarfile
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.1.0'
+VERSAO = '1.2.0'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
-ARQ_CHAVE = os.path.join(PASTA, 'chave.txt')
+ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
+ARQ_CHAVE_ANTIGA = os.path.join(PASTA, 'chave.txt')  # old name: read once, then renamed
 ARQ_CACHE = os.path.join(PASTA, 'cache.json')
 ARQ_CONFIG = os.path.join(PASTA, 'config.json')
 ARQ_RELATORIO = os.path.join(PASTA, 'relatorio.txt')
@@ -158,6 +160,21 @@ TIPOS = {
 }
 ORDEM_TIPOS = ('boxart', 'iisu_boxart', 'logo', 'background', 'screenshot', 'icon')
 PASTA_ICONES = os.path.join(PASTA, 'icones')
+
+# SteamGridDB (second image source, api v2): the key lives in
+# key-steamgriddb.txt next to coverswap.py, like key-iidb.txt. Only
+# the types below exist there — screenshots and iiSU box arts are
+# iiDB-only. The grid size, style, file type and tag filters are in
+# Settings > SteamGridDB; sort and language are NOT options: the API
+# has no parameter for them and answers by score.
+SGDB_API = os.environ.get('CAPAS_SGDB_API', 'https://www.steamgriddb.com/api/v2')
+ARQ_CHAVE_SGDB = os.path.join(PASTA, 'key-steamgriddb.txt')
+ARQ_CHAVE_SGDB_ANTIGA = os.path.join(PASTA, 'chave-steamgriddb.txt')  # old name: read once, then renamed
+SGDB_TIPOS = {'boxart': 'grids', 'background': 'heroes', 'logo': 'logos', 'icon': 'icons'}
+SGDB_DIMENSOES = ('600x900', '512x512', '1024x1024')
+SGDB_ESTILOS = ('todos', 'alternate', 'blurred', 'material', 'no_logo', 'white_logo')
+SGDB_MIMES = ('todos', 'png', 'jpg', 'webp')
+FONTE_NOME = {'iiddb': 'iiDB', 'sgdb': 'SteamGridDB'}
 
 # Dark Apple-style palette (see the mockup in coverswap-mockups/):
 # near-black background, big white title with a green subtitle, frosted
@@ -230,6 +247,40 @@ TRADUCOES = {
         'imagem_coverswap_atualizar': 'Atualize as listas de jogos no EmulationStation para ver a mudança.',
         'imagem_coverswap_sem_arquivos': 'Arquivos de imagem não encontrados. Reinstale pelo Install.CoverSwap.sh.',
         'imagem_coverswap_erro': 'Não foi possível aplicar a imagem. Tente de novo.',
+        'fonte_primaria': 'Fonte primária',
+        'fonte_secundaria': 'Fonte secundária',
+        'fonte_primaria_atual': 'Fonte primária: {fonte}',
+        'fonte_secundaria_atual': 'Fonte secundária: {fonte}',
+        'fonte_iiddb': 'iiDB',
+        'fonte_sgdb': 'SteamGridDB',
+        'fonte_nenhuma': 'Nenhuma',
+        'sgdb': 'SteamGridDB',
+        'sgdb_chave_atual': 'Chave SteamGridDB: {estado}',
+        'sgdb_chave_ok': 'configurada',
+        'sgdb_chave_falta': 'ausente (opcional)',
+        'sgdb_dimensao': 'Tamanho das capas',
+        'sgdb_dimensao_atual': 'Tamanho das capas: {tamanho}',
+        'sgdb_estilo': 'Estilo',
+        'sgdb_estilo_atual': 'Estilo: {estilo}',
+        'sgdb_estilo_todos': 'Todos',
+        'sgdb_estilo_alternate': 'Alternativo',
+        'sgdb_estilo_blurred': 'Desfocado',
+        'sgdb_estilo_material': 'Material',
+        'sgdb_estilo_no_logo': 'Sem logo',
+        'sgdb_estilo_white_logo': 'Logo branco',
+        'sgdb_mime': 'Tipo de arquivo',
+        'sgdb_mime_atual': 'Tipo de arquivo: {tipo}',
+        'sgdb_mime_todos': 'Todos',
+        'sgdb_humor': 'Humor',
+        'sgdb_humor_atual': 'Humor: {estado}',
+        'sgdb_nsfw': 'Conteúdo adulto',
+        'sgdb_nsfw_atual': 'Conteúdo adulto: {estado}',
+        'sgdb_untagged': 'Sem tag',
+        'sgdb_untagged_atual': 'Sem tag: {estado}',
+        'sgdb_sem_chave': 'SteamGridDB: sem chave — usando só o iiDB',
+        'sgdb_chave_invalida': 'A chave do SteamGridDB foi recusada. Confira o arquivo key-steamgriddb.txt.',
+        'sgdb_limite': 'Limite do SteamGridDB: seguindo só com o que já foi baixado.',
+        'sgdb_limite_espera': 'Limite do SteamGridDB: aguardando {s} s...',
         'ligado': 'Ligado',
         'desligado': 'Desligado',
         'rel_moldura': 'MOLDURA',
@@ -261,7 +312,7 @@ TRADUCOES = {
         'idioma_atual': 'Idioma atual: {idioma}',
         'sair': 'Sair',
         'sem_chave': 'Chave do iiDB não encontrada. Coloque sua chave no arquivo:',
-        'chave_invalida': 'A chave do iiDB foi recusada. Confira o arquivo chave.txt.',
+        'chave_invalida': 'A chave do iiDB foi recusada. Confira o arquivo key-iidb.txt.',
         'conectando': 'Conectando ao iiDB...',
         'sem_rede': 'Sem conexão com o iiDB. Confira o Wi-Fi.',
         'plano': 'Conta iiDB: plano {tier}',
@@ -312,7 +363,9 @@ TRADUCOES = {
         'ast_bemvindo': 'Bem-vindo ao CoverSwap!',
         'ast_oque': 'O CoverSwap troca as capas dos seus jogos pelas capas do iiDB.',
         'ast_chave1': 'Crie sua chave em accounts.iisu.network',
-        'ast_chave2': 'Depois, coloque a chave no arquivo chave.txt, na pasta system/coverswap/',
+        'ast_chave2': 'Depois, coloque a chave no arquivo key-iidb.txt, na pasta system/coverswap/',
+        'ast_chave3': 'A chave do SteamGridDB é opcional (segunda fonte de imagens)',
+        'ast_chave4': 'Crie em steamgriddb.com e coloque no arquivo key-steamgriddb.txt',
         'ast_continuar': 'Continuar',
         'ast_pular': 'Pular',
         'ast_testar': 'Testar conexão',
@@ -359,6 +412,40 @@ TRADUCOES = {
         'imagem_coverswap_atualizar': 'Update the game lists in EmulationStation to see the change.',
         'imagem_coverswap_sem_arquivos': 'Image files not found. Reinstall with Install.CoverSwap.sh.',
         'imagem_coverswap_erro': 'Could not apply the image. Try again.',
+        'fonte_primaria': 'Primary source',
+        'fonte_secundaria': 'Secondary source',
+        'fonte_primaria_atual': 'Primary source: {fonte}',
+        'fonte_secundaria_atual': 'Secondary source: {fonte}',
+        'fonte_iiddb': 'iiDB',
+        'fonte_sgdb': 'SteamGridDB',
+        'fonte_nenhuma': 'None',
+        'sgdb': 'SteamGridDB',
+        'sgdb_chave_atual': 'SteamGridDB key: {estado}',
+        'sgdb_chave_ok': 'set',
+        'sgdb_chave_falta': 'missing (optional)',
+        'sgdb_dimensao': 'Cover size',
+        'sgdb_dimensao_atual': 'Cover size: {tamanho}',
+        'sgdb_estilo': 'Style',
+        'sgdb_estilo_atual': 'Style: {estilo}',
+        'sgdb_estilo_todos': 'All',
+        'sgdb_estilo_alternate': 'Alternate',
+        'sgdb_estilo_blurred': 'Blurred',
+        'sgdb_estilo_material': 'Material',
+        'sgdb_estilo_no_logo': 'No logo',
+        'sgdb_estilo_white_logo': 'White logo',
+        'sgdb_mime': 'File type',
+        'sgdb_mime_atual': 'File type: {tipo}',
+        'sgdb_mime_todos': 'All',
+        'sgdb_humor': 'Humor',
+        'sgdb_humor_atual': 'Humor: {estado}',
+        'sgdb_nsfw': 'Adult content',
+        'sgdb_nsfw_atual': 'Adult content: {estado}',
+        'sgdb_untagged': 'Untagged',
+        'sgdb_untagged_atual': 'Untagged: {estado}',
+        'sgdb_sem_chave': 'SteamGridDB: no key — using iiDB only',
+        'sgdb_chave_invalida': 'The SteamGridDB key was rejected. Check the key-steamgriddb.txt file.',
+        'sgdb_limite': 'SteamGridDB limit reached: continuing with what was already downloaded.',
+        'sgdb_limite_espera': 'SteamGridDB limit: waiting {s} s...',
         'ligado': 'On',
         'desligado': 'Off',
         'rel_moldura': 'FRAME',
@@ -390,7 +477,7 @@ TRADUCOES = {
         'idioma_atual': 'Current language: {idioma}',
         'sair': 'Exit',
         'sem_chave': 'iiDB key not found. Put your key in the file:',
-        'chave_invalida': 'The iiDB key was rejected. Check the chave.txt file.',
+        'chave_invalida': 'The iiDB key was rejected. Check the key-iidb.txt file.',
         'conectando': 'Connecting to iiDB...',
         'sem_rede': 'No connection to iiDB. Check the Wi-Fi.',
         'plano': 'iiDB account: {tier} plan',
@@ -441,7 +528,9 @@ TRADUCOES = {
         'ast_bemvindo': 'Welcome to CoverSwap!',
         'ast_oque': 'CoverSwap swaps your game covers for the iiDB ones.',
         'ast_chave1': 'Create your key at accounts.iisu.network',
-        'ast_chave2': 'Then put the key in the chave.txt file, in the system/coverswap/ folder',
+        'ast_chave2': 'Then put the key in the key-iidb.txt file, in the system/coverswap/ folder',
+        'ast_chave3': 'The SteamGridDB key is optional (a second image source)',
+        'ast_chave4': 'Create one at steamgriddb.com and put it in the key-steamgriddb.txt file',
         'ast_continuar': 'Continue',
         'ast_pular': 'Skip',
         'ast_testar': 'Test connection',
@@ -584,6 +673,332 @@ class Api:
                    for s in sistemas]
         return self._pedido('POST', '/resolve/platforms/batch',
                             {'lookups': lookups})['results']
+
+
+# ---------------------------------------------------------------- SteamGridDB
+# Second image source (api v2, https://www.steamgriddb.com/api/v2):
+# the user needs their own free key (account preferences page) in
+# key-steamgriddb.txt, next to coverswap.py. Search is by name
+# only (no md5), so the exact name is preferred and the game id is
+# cached in cache.json (sgdb_id) for the search to happen once.
+# Mapping: grids -> covers, heroes -> backgrounds, logos -> marquee,
+# icons -> icones/<system>/; screenshots and iiSU box arts do not
+# exist there and stay iiDB-only. Animated and epilepsy are NEVER
+# requested (types=static, epilepsy=false, like the GIF rule); NSFW
+# and humor are off unless the user turns them on. The API has no
+# sort or language parameter, so it answers by score. Free tier:
+# about 500 requests/hour (not officially documented) — on 429 it
+# waits once (Retry-After) and retries; a second 429 raises
+# ErroLimiteSgdb so the run goes on with what it already has.
+class ErroChaveSgdb(Exception):
+    pass
+
+
+class ErroLimiteSgdb(Exception):
+    pass
+
+
+def _migrar_chave(antiga, nova):
+    """One-time rename of an old key file to its new name: when the
+    new file does not exist yet and the old one does, move it. Any
+    failure is ignored — the old file is still read as a fallback."""
+    try:
+        if not os.path.exists(nova) and os.path.exists(antiga):
+            os.rename(antiga, nova)
+    except OSError:
+        pass
+
+
+def _ler_arquivo_chave(nova, antiga):
+    """Reads a key file: the new name first, the old name as a
+    fallback (migrating it to the new name when possible). Returns
+    '' when neither file exists."""
+    _migrar_chave(antiga, nova)
+    for caminho in (nova, antiga):
+        try:
+            with open(caminho, encoding='utf-8') as f:
+                return f.read().strip()
+        except OSError:
+            continue
+    return ''
+
+
+def ler_chave_sgdb():
+    return _ler_arquivo_chave(ARQ_CHAVE_SGDB, ARQ_CHAVE_SGDB_ANTIGA)
+
+
+def sgdb_cfg():
+    """The SteamGridDB settings from config.json, with the safe
+    defaults (iiDB first, SteamGridDB second; rectangular 600x900
+    covers; all styles and file types; humor and adult content off;
+    untagged on). Unknown values fall back to the defaults."""
+    cfg = CONFIG.get('sgdb')
+    if not isinstance(cfg, dict):
+        cfg = {}
+
+    def _val(chave, opcoes, padrao):
+        v = cfg.get(chave, padrao)
+        return v if v in opcoes else padrao
+
+    return {
+        'primaria': _val('primaria', ('iiddb', 'sgdb'), 'iiddb'),
+        'secundaria': _val('secundaria', ('iiddb', 'sgdb', 'nenhuma'), 'sgdb'),
+        'grid_dimensao': _val('grid_dimensao', SGDB_DIMENSOES, '600x900'),
+        'estilo': _val('estilo', SGDB_ESTILOS, 'todos'),
+        'mime': _val('mime', SGDB_MIMES, 'todos'),
+        'humor': bool(cfg.get('humor', False)),
+        'nsfw': bool(cfg.get('nsfw', False)),
+        'untagged': bool(cfg.get('untagged', True)),
+    }
+
+
+def _sgdb_config_set(chave, valor):
+    cfg = dict(CONFIG.get('sgdb')) if isinstance(CONFIG.get('sgdb'), dict) else {}
+    cfg[chave] = valor
+    CONFIG['sgdb'] = cfg
+    gravar_config(CONFIG)
+
+
+def sgdb_configurado():
+    """True when SteamGridDB is the primary or the secondary source."""
+    cfg = sgdb_cfg()
+    return 'sgdb' in (cfg['primaria'], cfg['secundaria'])
+
+
+def ordem_fontes(tipo, sgdb_tem_chave=True):
+    """The sources to try for a type, in the user's order. Screenshots
+    and iiSU box arts are iiDB-only (SteamGridDB has neither); without
+    a SteamGridDB key the SGDB leg is skipped. Never empty: iiDB is
+    the fallback when the user picked nothing usable."""
+    cfg = sgdb_cfg()
+    ordem = []
+    for fonte in (cfg['primaria'], cfg['secundaria']):
+        if fonte == 'nenhuma' or fonte in ordem:
+            continue
+        if fonte == 'sgdb' and (tipo not in SGDB_TIPOS or not sgdb_tem_chave):
+            continue
+        ordem.append(fonte)
+    return ordem or ['iiddb']
+
+
+def _preservar_sgdb(cache, chave, novo):
+    """Keeps the cached SteamGridDB game id (and the cached miss) when
+    an entry is rewritten: the id was found by name once and must not
+    be searched again."""
+    velho = cache.get(chave, {})
+    for campo in ('sgdb_id', 'sgdb_sem'):
+        if campo in velho:
+            novo[campo] = velho[campo]
+    return novo
+
+
+class Sgdb:
+    """SteamGridDB (api v2): search by name, then images by game id.
+    Auth is a Bearer token (the user's own key, in
+    key-steamgriddb.txt). Only static art is ever requested and
+    epilepsy is always excluded, like GIFs."""
+
+    def __init__(self, chave, avisar=None):
+        self.chave = chave
+        self.avisar = avisar or (lambda msg: None)
+
+    def _filtros(self, tipo_sgdb):
+        """The query for one image list, from the saved filters. The
+        style applies to covers (grids) and backgrounds (heroes, only
+        the styles heroes accept); logos and icons have their own
+        style sets (official/white/black/custom), so no style is sent
+        for them. The cover size applies to grids only."""
+        cfg = sgdb_cfg()
+        params = {'types': 'static', 'epilepsy': 'false'}
+        params['nsfw'] = 'any' if cfg['nsfw'] else 'false'
+        params['humor'] = 'any' if cfg['humor'] else 'false'
+        estilo = cfg['estilo']
+        if tipo_sgdb == 'grids':
+            params['dimensions'] = cfg['grid_dimensao']
+            if estilo != 'todos':
+                params['styles'] = estilo
+        elif tipo_sgdb == 'heroes' and estilo in ('alternate', 'blurred', 'material'):
+            params['styles'] = estilo
+        if cfg['mime'] != 'todos':
+            params['mimes'] = {'png': 'image/png', 'jpg': 'image/jpeg',
+                               'webp': 'image/webp'}[cfg['mime']]
+        # 'Untagged' is a client-side pick (first image with no tags),
+        # so fetch a few when it is on; otherwise the best one is enough.
+        params['limit'] = '10' if cfg['untagged'] else '1'
+        return params
+
+    def _pedido(self, caminho, params=None, tentativas=2):
+        """One GET; on 429 it waits (Retry-After, at most 120 s) and
+        retries once, then raises ErroLimiteSgdb. A bad key raises
+        ErroChaveSgdb. tentativas is the total number of tries."""
+        url = SGDB_API + caminho
+        if params:
+            url += '?' + urllib.parse.urlencode(params, doseq=True)
+        for tentativa in range(tentativas):
+            req = urllib.request.Request(url)
+            req.add_header('Authorization', 'Bearer ' + self.chave)
+            req.add_header('User-Agent', AGENTE)
+            req.add_header('Accept', 'application/json')
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    return json.loads(r.read().decode('utf-8'))
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403):
+                    raise ErroChaveSgdb() from e
+                if e.code == 429:
+                    if tentativa < tentativas - 1:
+                        espera = int(e.headers.get('Retry-After') or 60)
+                        espera = max(1, min(espera, 120))
+                        self.avisar(T['sgdb_limite_espera'].format(s=espera))
+                        time.sleep(espera)
+                        continue
+                    raise ErroLimiteSgdb() from e
+                if e.code in (500, 502, 503, 504) and tentativa < tentativas - 1:
+                    time.sleep(2 * (tentativa + 1))
+                    continue
+                raise
+            except urllib.error.URLError:
+                if tentativa < tentativas - 1:
+                    time.sleep(2 * (tentativa + 1))
+                    continue
+                raise
+        raise RuntimeError('SteamGridDB: too many retries')
+
+    def buscar(self, nome):
+        """The best SteamGridDB game for a name: the exact match when
+        there is one, otherwise the first result; None when the search
+        finds nothing. Matching is by name only (no md5)."""
+        termo = (nome or '').strip()
+        if not termo:
+            return None
+        dados = self._pedido('/search/autocomplete/' + urllib.parse.quote(termo))
+        jogos = dados.get('data') or []
+        if not isinstance(jogos, list):
+            return None
+        alvo = termo.casefold()
+        for j in jogos:
+            if isinstance(j, dict) and str(j.get('name', '')).strip().casefold() == alvo:
+                return j
+        for j in jogos:
+            if isinstance(j, dict):
+                return j
+        return None
+
+    def imagens(self, tipo_sgdb, game_id):
+        """The images of a game, best first (the API answers by
+        score), with the configured filters. Returns the list
+        (possibly empty)."""
+        dados = self._pedido(f'/{tipo_sgdb}/game/{game_id}',
+                             params=self._filtros(tipo_sgdb))
+        lista = dados.get('data') or []
+        return lista if isinstance(lista, list) else []
+
+    def testar(self):
+        """A simple search (mario) just to check the key: True when
+        the API answers. A bad key raises ErroChaveSgdb; the limit
+        raises ErroLimiteSgdb."""
+        self._pedido('/search/autocomplete/mario')
+        return True
+
+
+def _escolher_sgdb(lista):
+    """First image, preferring one with no tags when 'Untagged' is on
+    (the default): the tag filters (humor/nsfw/epilepsy) already
+    excluded the tagged ones, so the first untagged image is usually
+    the best one. Falls back to the first image when every image has
+    tags, so a game still gets art."""
+    if not lista:
+        return None
+    if sgdb_cfg().get('untagged', True):
+        for img in lista:
+            if isinstance(img, dict) and not (img.get('tags') or []):
+                return img
+    return lista[0] if isinstance(lista[0], dict) else None
+
+
+def buscar_sgdb(sgdb, tipo, sistema, jogo, cache):
+    """SteamGridDB art for one game: (arte, marca) or None. arte is
+    the image dict ({'url': ..., 'id': ...}); marca is 'sgdb:<id>'.
+    The game id is saved in cache.json (sgdb_id) so the name search
+    happens once; a search with no match is saved too (sgdb_sem, 30
+    days, like the iiDB 'not_found')."""
+    if sgdb is None or tipo not in SGDB_TIPOS:
+        return None
+    chave = f"{sistema}/{jogo['md5'] or jogo['nome']}"
+    agora = time.time()
+    entrada = cache.get(chave, {})
+    game_id = entrada.get('sgdb_id')
+    if not game_id:
+        if entrada.get('sgdb_sem') and agora - entrada.get('sgdb_sem', 0) < NAO_ACHADO_DIAS * 86400:
+            return None
+        nome = (jogo.get('nome') or '').strip()
+        if not nome:
+            return None
+        achado = sgdb.buscar(nome)
+        if achado is None:
+            entrada = dict(entrada)
+            entrada['sgdb_sem'] = agora
+            cache[chave] = entrada
+            return None
+        game_id = achado.get('id')
+        if not game_id:
+            return None
+        entrada = dict(entrada)
+        entrada['sgdb_id'] = game_id
+        cache[chave] = entrada
+    lista = sgdb.imagens(SGDB_TIPOS[tipo], game_id)
+    arte = _escolher_sgdb(lista)
+    if arte is None or not arte.get('url'):
+        return None
+    return arte, f"sgdb:{arte.get('id')}"
+
+
+def _sgdb_leg(sgdb, tipo, slot, lote, cache, linhas, solucoes, res_por_chave, parar, antes,
+              ja_aplicados=None, ja_aplicado=None):
+    """SteamGridDB leg of one batch: tries SGDB for the games in lote
+    that have no art yet, and records them in solucoes[chave] =
+    (arte, marca, fonte). When antes is True, SGDB is the primary
+    source and every game is tried (before the iiDB batch); otherwise
+    only the games the iiDB batch left without art (matched without
+    art, or not_found — a game the iiDB batch failed on, or never
+    asked about, is also tried). Games whose SGDB art for this type
+    is already applied (ja_aplicado, e.g. the cached 'sgdb:' mark
+    with the file still there) are recorded in ja_aplicados instead
+    of being asked again — the run only fetches what changed.
+    Returns True when the SGDB leg stopped for the rest of the run
+    (bad key or limit): the caller goes on with iiDB only, and the
+    reason is already in the report lines."""
+    for chave, sistema, jogo in lote:
+        if chave in solucoes or parar():
+            continue
+        if not antes:
+            res = res_por_chave.get(chave)
+            if res is not None:
+                status = (res.get('match') or {}).get('status', res.get('status'))
+                if status not in ('matched', 'not_found'):
+                    continue
+                if status == 'matched' and (res.get('artwork') or {}).get(slot):
+                    continue
+        if ja_aplicado is not None and ja_aplicado(chave, sistema, jogo):
+            if ja_aplicados is not None:
+                ja_aplicados.add(chave)
+            continue
+        try:
+            achado = buscar_sgdb(sgdb, tipo, sistema, jogo, cache)
+        except ErroLimiteSgdb:
+            linhas.append(f"{T['rel_erro']}  {T['sgdb_limite']}")
+            return True
+        except ErroChaveSgdb:
+            linhas.append(f"{T['rel_erro']}  {T['sgdb_chave_invalida']}")
+            return True
+        except Exception as e:  # noqa: BLE001 - network/server: SGDB off for the run
+            linhas.append(f"{T['rel_erro']}  SteamGridDB: {e}")
+            return True
+        if achado is None:
+            continue
+        arte, marca = achado
+        solucoes[chave] = (arte, marca, 'sgdb')
+    return False
 
 
 def baixar(url):
@@ -946,8 +1361,13 @@ def buscar_molduras(api, sistemas, cache, simular, linhas):
     return superficies, tem, marcas
 
 
-def processar(api, simular, progresso, parar):
-    """progresso(texto, feitos, total); parar() -> True to stop. Returns the counters."""
+def processar(api, simular, progresso, parar, sgdb=None):
+    """progresso(texto, feitos, total); parar() -> True to stop. Returns the counters.
+    sgdb is a Sgdb instance (or None when there is no SteamGridDB
+    key): per batch, the configured sources are tried in order
+    (primary, then secondary) — SteamGridDB by name, one game at a
+    time, iiDB in batches of 25. The frame is pasted on SteamGridDB
+    covers too; the per-game pick is iiDB-only."""
     cont = dict(trocadas=0, iguais=0, sem_capa=0, nao_achados=0, incertos=0, erros=0)
     linhas = []
     cache = ler_cache()
@@ -962,11 +1382,22 @@ def processar(api, simular, progresso, parar):
         sel = set(selecionados)
         jogos = [j for j in jogos if j[0] in sel]
     jogos = [j for j in jogos if j[2].get('capa')]
+    ordem = ordem_fontes('boxart', sgdb is not None)
+    usar_sgdb = 'sgdb' in ordem
+    sgdb_off = False
     pendentes = []
+    iiddb_falta = set()
     for sistema, pasta, jogo in jogos:
         chave = f"{sistema}/{jogo['md5'] or jogo['nome']}"
         c = cache.get(chave, {})
         if c.get('status') == 'not_found' and agora - c.get('quando', 0) < NAO_ACHADO_DIAS * 86400:
+            if usar_sgdb and not (c.get('sgdb_sem') and agora - c.get('sgdb_sem', 0) < NAO_ACHADO_DIAS * 86400):
+                # iiDB doesn't know this game, but SteamGridDB was
+                # never tried for it: let it through (iiDB won't be
+                # asked again for it in this run).
+                pendentes.append((chave, sistema, jogo))
+                iiddb_falta.add(chave)
+                continue
             cont['nao_achados'] += 1
             continue
         pendentes.append((chave, sistema, jogo))
@@ -981,78 +1412,140 @@ def processar(api, simular, progresso, parar):
             linhas.append(f"{T['rel_moldura'] if s in aplicadas else T['rel_sem_moldura']}  {s}")
         linhas.append(T['resumo_moldura'].format(com=len(aplicadas),
                                                  sem=len(sistemas) - len(aplicadas)))
+
+    def _ja_aplicado_sgdb(chave, sistema, jogo):
+        """True when this game's cover is already the SteamGridDB one
+        (cached 'sgdb:' mark, same frame, file still there): the SGDB
+        leg skips it, so a run only fetches what changed."""
+        entrada = cache.get(chave, {})
+        if not (entrada.get('arte') or '').startswith('sgdb:'):
+            return False
+        if entrada.get('capa_tipo', 'boxart') != 'sgdb':
+            return False
+        if not os.path.exists(jogo['capa']):
+            return False
+        marca_moldura = marcas_moldura.get(sistema) if sistema in aplicadas else None
+        return entrada.get('moldura') == marca_moldura
+
     for i in range(0, total, LOTE):
         if parar():
             return cont, linhas, True
         lote = pendentes[i:i + LOTE]
         progresso(T['sistema'].format(sis=lote[0][1], i=feitos + 1, n=total), feitos, total,
                   capa=(lote[0][2]['nome'], lote[0][2]['capa']))
-        pedidos = []
-        for _, s, j in lote:
-            chave_pedido = f"{s}/{j['md5'] or j['nome']}"
-            n_cand = 6 if cache.get(chave_pedido, {}).get('imagem') else 1
-            pedidos.append(pedido_para(s, j, candidatos=n_cand))
-        try:
-            resultados = api.resolver(pedidos)
-        except ErroChave:
-            raise
-        except Exception as e:  # noqa: BLE001 - network/server: report and go on
-            cont['erros'] += len(lote)
-            linhas += [f"{T['rel_erro']}  {s}  {j['nome']}: {e}" for _, s, j in lote]
-            feitos += len(lote)
-            continue
-        for (chave, sistema, jogo), res in zip(lote, resultados):
+        solucoes = {}   # chave -> (arte, marca, fonte)
+        ja_aplicados = set()
+        # SteamGridDB first when it is the primary source.
+        if usar_sgdb and not sgdb_off and ordem[0] == 'sgdb':
+            sgdb_off = _sgdb_leg(sgdb, 'boxart', 'boxart', lote, cache, linhas,
+                                 solucoes, {}, parar, antes=True,
+                                 ja_aplicados=ja_aplicados,
+                                 ja_aplicado=_ja_aplicado_sgdb)
+        # iiDB batch for the games without art yet.
+        alvos = [(chave, sistema, jogo) for chave, sistema, jogo in lote
+                 if chave not in solucoes and chave not in ja_aplicados
+                 and 'iiddb' in ordem and chave not in iiddb_falta]
+        res_por_chave = {}
+        falha_iiddb = set()
+        if alvos:
+            pedidos = []
+            for _, s, j in alvos:
+                chave_pedido = f"{s}/{j['md5'] or j['nome']}"
+                n_cand = 6 if cache.get(chave_pedido, {}).get('imagem') else 1
+                pedidos.append(pedido_para(s, j, candidatos=n_cand))
+            try:
+                resultados = api.resolver(pedidos)
+                res_por_chave = {c: r for (c, _, _), r in zip(alvos, resultados)}
+            except ErroChave:
+                raise
+            except Exception as e:  # noqa: BLE001 - network/server: report and go on
+                falha_iiddb = {c for c, _, _ in alvos}
+                linhas += [f"{T['rel_erro']}  {s}  {j['nome']}: {e}" for _, s, j in alvos]
+                # SteamGridDB may still find art for them below.
+        # SteamGridDB for the games iiDB left without a cover (or
+        # never knew), when it is the secondary source.
+        if usar_sgdb and not sgdb_off and ordem[0] != 'sgdb':
+            sgdb_off = _sgdb_leg(sgdb, 'boxart', 'boxart', lote, cache, linhas,
+                                 solucoes, res_por_chave, parar, antes=False,
+                                 ja_aplicados=ja_aplicados,
+                                 ja_aplicado=_ja_aplicado_sgdb)
+        for chave, sistema, jogo in lote:
             feitos += 1
             if parar():
                 break
-            status = (res.get('match') or {}).get('status', res.get('status'))
-            if status == 'not_found':
-                cont['nao_achados'] += 1
-                novo = {'status': 'not_found', 'quando': agora}
-                if cache.get(chave, {}).get('imagem'):
-                    novo['imagem'] = cache[chave]['imagem']
-                if cache.get(chave, {}).get('tipos'):
-                    novo['tipos'] = cache[chave]['tipos']
-                cache[chave] = novo
-                linhas.append(f"{T['rel_nao_achado']}  {sistema}  {jogo['nome']}")
+            if chave in ja_aplicados:
+                # The SteamGridDB cover is already applied.
+                cont['iguais'] += 1
                 continue
-            if status == 'needs_choice':
-                cont['incertos'] += 1
-                linhas.append(f"{T['rel_incerto']}  {sistema}  {jogo['nome']} ({res.get('candidate_count', '?')} {T['opcoes']})")
-                continue
-            if status != 'matched':
-                cont['erros'] += 1
-                linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {json.dumps(res)[:200]}")
-                continue
-            capas = (res.get('artwork') or {}).get('boxart') or []
-            if not capas:
-                cont['sem_capa'] += 1
-                linhas.append(f"{T['rel_sem_capa']}  {sistema}  {jogo['nome']}")
-                continue
-            arte = capas[0]
-            escolha = cache.get(chave, {}).get('imagem')
-            if escolha:
-                # The game has a picked cover (main menu > Escolher imagem
-                # do jogo): use it when it is still among the candidates.
-                for c in capas:
-                    if f"{c.get('id')}:{c.get('revision')}" == escolha:
-                        arte = c
-                        break
-                else:
-                    linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: "
-                                   f"{T['imagem_escolhida_falta']}")
-            marca = f"{arte['id']}:{arte['revision']}"
             com_moldura = sistema in aplicadas
             marca_moldura = marcas_moldura.get(sistema) if com_moldura else None
+            if chave in solucoes:
+                arte, marca, fonte = solucoes[chave]
+            else:
+                res = res_por_chave.get(chave)
+                if res is None:
+                    if chave in falha_iiddb:
+                        # iiDB batch failed and SteamGridDB found
+                        # nothing: the error line is already above.
+                        cont['erros'] += 1
+                        continue
+                    if chave in iiddb_falta:
+                        cont['nao_achados'] += 1
+                        linhas.append(f"{T['rel_nao_achado']}  {sistema}  {jogo['nome']}")
+                        continue
+                    # iiDB is not a source: SteamGridDB found nothing.
+                    cont['sem_capa'] += 1
+                    linhas.append(f"{T['rel_sem_capa']}  {sistema}  {jogo['nome']}")
+                    continue
+                status = (res.get('match') or {}).get('status', res.get('status'))
+                if status == 'not_found':
+                    cont['nao_achados'] += 1
+                    novo = {'status': 'not_found', 'quando': agora}
+                    if cache.get(chave, {}).get('imagem'):
+                        novo['imagem'] = cache[chave]['imagem']
+                    if cache.get(chave, {}).get('tipos'):
+                        novo['tipos'] = cache[chave]['tipos']
+                    _preservar_sgdb(cache, chave, novo)
+                    cache[chave] = novo
+                    linhas.append(f"{T['rel_nao_achado']}  {sistema}  {jogo['nome']}")
+                    continue
+                if status == 'needs_choice':
+                    cont['incertos'] += 1
+                    linhas.append(f"{T['rel_incerto']}  {sistema}  {jogo['nome']} ({res.get('candidate_count', '?')} {T['opcoes']})")
+                    continue
+                if status != 'matched':
+                    cont['erros'] += 1
+                    linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {json.dumps(res)[:200]}")
+                    continue
+                capas = (res.get('artwork') or {}).get('boxart') or []
+                if not capas:
+                    cont['sem_capa'] += 1
+                    linhas.append(f"{T['rel_sem_capa']}  {sistema}  {jogo['nome']}")
+                    continue
+                arte = capas[0]
+                escolha = cache.get(chave, {}).get('imagem')
+                if escolha:
+                    # The game has a picked cover (main menu > Escolher imagem
+                    # do jogo): use it when it is still among the candidates.
+                    for c in capas:
+                        if f"{c.get('id')}:{c.get('revision')}" == escolha:
+                            arte = c
+                            break
+                    else:
+                        linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: "
+                                       f"{T['imagem_escolhida_falta']}")
+                marca = f"{arte['id']}:{arte['revision']}"
+                fonte = 'iiddb'
+            capa_tipo_esperado = 'sgdb' if fonte == 'sgdb' else 'boxart'
             if cache.get(chave, {}).get('arte') == marca and os.path.exists(jogo['capa']) \
                     and cache.get(chave, {}).get('moldura') == marca_moldura \
-                    and cache.get(chave, {}).get('capa_tipo', 'boxart') == 'boxart':
+                    and cache.get(chave, {}).get('capa_tipo', 'boxart') == capa_tipo_esperado:
                 cont['iguais'] += 1
                 continue
             if simular:
                 cont['trocadas'] += 1
                 linhas.append(f"{T['rel_trocaria']}  {sistema}  {jogo['nome']}  <- {arte['url']}"
-                             f"{T['com_moldura'] if com_moldura else ''}")
+                             f"{T['com_moldura'] if com_moldura else ''}  ({FONTE_NOME[fonte]})")
                 continue
             try:
                 dados = baixar(arte['url'])
@@ -1060,14 +1553,15 @@ def processar(api, simular, progresso, parar):
                 gravar_capa(dados, jogo['capa'], arte['url'], superficies.get(sistema))
                 cont['trocadas'] += 1
                 novo = {'status': 'matched', 'arte': marca, 'moldura': marca_moldura,
-                        'capa_tipo': 'boxart'}
+                        'capa_tipo': capa_tipo_esperado}
                 if cache.get(chave, {}).get('imagem'):
                     novo['imagem'] = cache[chave]['imagem']
                 if cache.get(chave, {}).get('tipos'):
                     novo['tipos'] = cache[chave]['tipos']
+                _preservar_sgdb(cache, chave, novo)
                 cache[chave] = novo
                 linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}"
-                             f"{T['com_moldura'] if com_moldura else ''}")
+                             f"{T['com_moldura'] if com_moldura else ''}  ({FONTE_NOME[fonte]})")
             except Exception as e:  # noqa: BLE001
                 cont['erros'] += 1
                 linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {e}")
@@ -1079,7 +1573,7 @@ def processar(api, simular, progresso, parar):
     return cont, linhas, False
 
 
-def processar_tipo(api, tipo, progresso, parar):
+def processar_tipo(api, tipo, progresso, parar, sgdb=None):
     """Downloads one image type for the selected systems (main menu >
     Baixar imagens), overwriting only the file the gamelist already
     points to — gamelist.xml is never edited. Games without the field
@@ -1088,8 +1582,13 @@ def processar_tipo(api, tipo, progresso, parar):
     the border is already baked in, so no platform border is
     downloaded or pasted for them. Icons have no gamelist field: they
     go to icones/<system>/, named after the game, in their original
-    format, and Undo never touches them. Returns (cont, linhas,
-    parado), like processar; cont has the same keys, plus 'pulados'."""
+    format, and Undo never touches them. sgdb is a Sgdb instance (or
+    None when there is no SteamGridDB key): per batch, the configured
+    sources are tried in order (primary, then secondary) — SteamGridDB
+    by name, one game at a time, iiDB in batches of 25. Screenshots
+    and iiSU box arts are iiDB-only (SteamGridDB has neither). Returns
+    (cont, linhas, parado), like processar; cont has the same keys,
+    plus 'pulados'."""
     info = TIPOS[tipo]
     campo = info['campo']
     chave_campo = info['chave']
@@ -1119,16 +1618,42 @@ def processar_tipo(api, tipo, progresso, parar):
                          f"({T['sem_campo'].format(campo=campo)})")
             continue
         elegiveis.append((sistema, jogo))
+    ordem = ordem_fontes(tipo, sgdb is not None)
+    usar_sgdb = 'sgdb' in ordem
+    sgdb_off = False
     pendentes = []
+    iiddb_falta = set()
     for sistema, jogo in elegiveis:
         chave = f"{sistema}/{jogo['md5'] or jogo['nome']}"
         c = cache.get(chave, {})
         if c.get('status') == 'not_found' and agora - c.get('quando', 0) < NAO_ACHADO_DIAS * 86400:
+            if usar_sgdb and not (c.get('sgdb_sem') and agora - c.get('sgdb_sem', 0) < NAO_ACHADO_DIAS * 86400):
+                # iiDB doesn't know this game, but SteamGridDB was
+                # never tried for it: let it through (iiDB won't be
+                # asked again for it in this run).
+                pendentes.append((chave, sistema, jogo))
+                iiddb_falta.add(chave)
+                continue
             cont['nao_achados'] += 1
             continue
         pendentes.append((chave, sistema, jogo))
     total = len(pendentes)
     feitos = 0
+
+    def _ja_aplicado_sgdb(chave, sistema, jogo):
+        """True when this game's image of this type is already the
+        SteamGridDB one (cached 'sgdb:' mark, file still there): the
+        SGDB leg skips it, so a run only fetches what changed."""
+        entrada = (cache.get(chave, {}) or {}).get('tipos', {}).get(tipo, {})
+        if not (entrada.get('arte') or '').startswith('sgdb:'):
+            return False
+        if tipo == 'icon':
+            arquivo = entrada.get('arquivo')
+            return bool(arquivo) and os.path.isfile(
+                os.path.join(PASTA_ICONES, sistema, arquivo))
+        alvo = jogo.get(chave_campo)
+        return alvo is not None and os.path.exists(alvo)
+
     for i in range(0, total, LOTE):
         if parar():
             return cont, linhas, True
@@ -1136,43 +1661,88 @@ def processar_tipo(api, tipo, progresso, parar):
         previo = None if tipo == 'icon' else lote[0][2].get(chave_campo)
         progresso(T['sistema'].format(sis=lote[0][1], i=feitos + 1, n=total), feitos, total,
                   capa=(lote[0][2]['nome'], previo))
-        pedidos = [pedido_para(s, j, slots=[info['slot']]) for _, s, j in lote]
-        try:
-            resultados = api.resolver(pedidos)
-        except ErroChave:
-            raise
-        except Exception as e:  # noqa: BLE001 - network/server: report and go on
-            cont['erros'] += len(lote)
-            linhas += [f"{T['rel_erro']}  {s}  {j['nome']}: {e}" for _, s, j in lote]
-            feitos += len(lote)
-            continue
-        for (chave, sistema, jogo), res in zip(lote, resultados):
+        solucoes = {}   # chave -> (arte, marca, fonte)
+        ja_aplicados = set()
+        # SteamGridDB first when it is the primary source.
+        if usar_sgdb and not sgdb_off and ordem[0] == 'sgdb':
+            sgdb_off = _sgdb_leg(sgdb, tipo, info['slot'], lote, cache, linhas,
+                                 solucoes, {}, parar, antes=True,
+                                 ja_aplicados=ja_aplicados,
+                                 ja_aplicado=_ja_aplicado_sgdb)
+        # iiDB batch for the games without art yet.
+        alvos = [(chave, sistema, jogo) for chave, sistema, jogo in lote
+                 if chave not in solucoes and chave not in ja_aplicados
+                 and 'iiddb' in ordem and chave not in iiddb_falta]
+        res_por_chave = {}
+        falha_iiddb = set()
+        if alvos:
+            pedidos = [pedido_para(s, j, slots=[info['slot']]) for _, s, j in alvos]
+            try:
+                resultados = api.resolver(pedidos)
+                res_por_chave = {c: r for (c, _, _), r in zip(alvos, resultados)}
+            except ErroChave:
+                raise
+            except Exception as e:  # noqa: BLE001 - network/server: report and go on
+                falha_iiddb = {c for c, _, _ in alvos}
+                linhas += [f"{T['rel_erro']}  {s}  {j['nome']}: {e}" for _, s, j in alvos]
+                # SteamGridDB may still find art for them below.
+        # SteamGridDB for the games iiDB left without art (or never
+        # knew), when it is the secondary source.
+        if usar_sgdb and not sgdb_off and ordem[0] != 'sgdb':
+            sgdb_off = _sgdb_leg(sgdb, tipo, info['slot'], lote, cache, linhas,
+                                 solucoes, res_por_chave, parar, antes=False,
+                                 ja_aplicados=ja_aplicados,
+                                 ja_aplicado=_ja_aplicado_sgdb)
+        for chave, sistema, jogo in lote:
             feitos += 1
             if parar():
                 break
-            status = (res.get('match') or {}).get('status', res.get('status'))
-            if status == 'not_found':
-                cont['nao_achados'] += 1
-                novo = dict(cache.get(chave, {}))
-                novo.update({'status': 'not_found', 'quando': agora})
-                cache[chave] = novo
-                linhas.append(f"{T['rel_nao_achado']}  {sistema}  {jogo['nome']}")
+            if chave in ja_aplicados:
+                # The SteamGridDB image is already applied.
+                cont['iguais'] += 1
                 continue
-            if status == 'needs_choice':
-                cont['incertos'] += 1
-                linhas.append(f"{T['rel_incerto']}  {sistema}  {jogo['nome']} ({res.get('candidate_count', '?')} {T['opcoes']})")
-                continue
-            if status != 'matched':
-                cont['erros'] += 1
-                linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {json.dumps(res)[:200]}")
-                continue
-            artes = (res.get('artwork') or {}).get(info['slot']) or []
-            if not artes:
-                cont['sem_capa'] += 1
-                linhas.append(f"{T['rel_sem_tipo'].format(tipo=rotulo)}  {sistema}  {jogo['nome']}")
-                continue
-            arte = artes[0]
-            marca = f"{arte['id']}:{arte['revision']}"
+            if chave in solucoes:
+                arte, marca, fonte = solucoes[chave]
+            else:
+                res = res_por_chave.get(chave)
+                if res is None:
+                    if chave in falha_iiddb:
+                        # iiDB batch failed and SteamGridDB found
+                        # nothing: the error line is already above.
+                        cont['erros'] += 1
+                        continue
+                    if chave in iiddb_falta:
+                        cont['nao_achados'] += 1
+                        linhas.append(f"{T['rel_nao_achado']}  {sistema}  {jogo['nome']}")
+                        continue
+                    # iiDB is not a source: SteamGridDB found nothing.
+                    cont['sem_capa'] += 1
+                    linhas.append(f"{T['rel_sem_tipo'].format(tipo=rotulo)}  {sistema}  {jogo['nome']}")
+                    continue
+                status = (res.get('match') or {}).get('status', res.get('status'))
+                if status == 'not_found':
+                    cont['nao_achados'] += 1
+                    novo = dict(cache.get(chave, {}))
+                    novo.update({'status': 'not_found', 'quando': agora})
+                    cache[chave] = novo
+                    linhas.append(f"{T['rel_nao_achado']}  {sistema}  {jogo['nome']}")
+                    continue
+                if status == 'needs_choice':
+                    cont['incertos'] += 1
+                    linhas.append(f"{T['rel_incerto']}  {sistema}  {jogo['nome']} ({res.get('candidate_count', '?')} {T['opcoes']})")
+                    continue
+                if status != 'matched':
+                    cont['erros'] += 1
+                    linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {json.dumps(res)[:200]}")
+                    continue
+                artes = (res.get('artwork') or {}).get(info['slot']) or []
+                if not artes:
+                    cont['sem_capa'] += 1
+                    linhas.append(f"{T['rel_sem_tipo'].format(tipo=rotulo)}  {sistema}  {jogo['nome']}")
+                    continue
+                arte = artes[0]
+                marca = f"{arte['id']}:{arte['revision']}"
+                fonte = 'iiddb'
             entrada_tipo = (cache.get(chave, {}) or {}).get('tipos', {}).get(tipo, {})
             if tipo == 'icon':
                 arquivo = entrada_tipo.get('arquivo')
@@ -1194,7 +1764,7 @@ def processar_tipo(api, tipo, progresso, parar):
                 cont['trocadas'] += 1
                 _guardar_tipo(cache, chave, tipo, marca,
                               arquivo=os.path.basename(destino))
-                linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}")
+                linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}  ({FONTE_NOME[fonte]})")
                 continue
             alvo = jogo.get(chave_campo)
             if entrada_tipo.get('arte') == marca and os.path.exists(alvo) \
@@ -1210,7 +1780,7 @@ def processar_tipo(api, tipo, progresso, parar):
                 cont['trocadas'] += 1
                 _guardar_tipo(cache, chave, tipo, marca,
                               capa_tipo='iisu_boxart' if tipo == 'iisu_boxart' else None)
-                linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}")
+                linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}  ({FONTE_NOME[fonte]})")
             except Exception as e:  # noqa: BLE001
                 cont['erros'] += 1
                 linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {e}")
@@ -1237,18 +1807,14 @@ def escrever_relatorio(cont, linhas, simular, tipo=None):
 
 
 def ler_chave():
-    try:
-        with open(ARQ_CHAVE, encoding='utf-8') as f:
-            return f.read().strip()
-    except OSError:
-        return ''
+    return _ler_arquivo_chave(ARQ_CHAVE, ARQ_CHAVE_ANTIGA)
 
 
 # ---------------------------------------------------------------- update (GitHub releases)
 # Numbered versions (vX.Y.Z): the app checks the latest release on
 # GitHub, and when there is a newer one it downloads the release
 # tarball, replaces coverswap.py and the CoverSwap files in ports/
-# (never gamelist.xml, chave.txt, config.json, cache.json, molduras/
+# (never gamelist.xml, key-iidb.txt, config.json, cache.json, molduras/
 # or the originals) and restarts itself. Cutting a release is in the
 # README.
 # The version is checked on the normal GitHub web page
@@ -1341,7 +1907,7 @@ def aplicar_atualizacao(dados, tag):
     """Replaces coverswap.py and the CoverSwap files in ports/ with the
     ones from the release tarball (bytes), and puts the app's own
     images next to coverswap.py too. Returns the new version string.
-    Never touches gamelist.xml, chave.txt, config.json, cache.json,
+    Never touches gamelist.xml, key-iidb.txt, config.json, cache.json,
     molduras/ or the originals. The tarball's own VERSAO must match
     the release tag; anything else raises ValueError."""
     nova = analisar_versao(tag)
@@ -2208,20 +2774,31 @@ def descricao_voltar(tela):
 
 
 def configuracoes(tela):
-    """Settings screen: language, back button, frames and the CoverSwap
-    image, saved in config.json."""
+    """Settings screen: language, back button, frames, the CoverSwap
+    image, the image sources (primary/secondary) and the SteamGridDB
+    filters, saved in config.json."""
     while True:
         nome_idioma = dict(IDIOMAS).get(IDIOMA_ATUAL, IDIOMA_ATUAL)
         estado_moldura = T['ligado'] if molduras_ligadas() else T['desligado']
         formato = T[imagem_coverswap()]
+        cfg = sgdb_cfg()
+        nome_primaria = T['fonte_iiddb'] if cfg['primaria'] == 'iiddb' else T['fonte_sgdb']
+        nome_secundaria = {'iiddb': T['fonte_iiddb'], 'sgdb': T['fonte_sgdb'],
+                           'nenhuma': T['fonte_nenhuma']}[cfg['secundaria']]
+        estado_chave_sgdb = T['sgdb_chave_ok'] if ler_chave_sgdb() else T['sgdb_chave_falta']
         escolha = tela.menu([T['idioma'], T['botao_voltar'], T['molduras'],
-                             T['imagem_coverswap'], T['voltar']],
+                             T['imagem_coverswap'], T['fonte_primaria'],
+                             T['fonte_secundaria'], T['sgdb'], T['voltar']],
                             [T['idioma_atual'].format(idioma=nome_idioma),
                              T['voltar_atual'].format(botao=descricao_voltar(tela)),
                              T['molduras_atual'].format(estado=estado_moldura),
-                             T['imagem_coverswap_atual'].format(formato=formato)],
-                            icones=['idioma', 'botao_voltar', 'molduras', 'imagem', 'voltar'])
-        if escolha == 4:
+                             T['imagem_coverswap_atual'].format(formato=formato),
+                             T['fonte_primaria_atual'].format(fonte=nome_primaria),
+                             T['fonte_secundaria_atual'].format(fonte=nome_secundaria),
+                             T['sgdb_chave_atual'].format(estado=estado_chave_sgdb)],
+                            icones=['idioma', 'botao_voltar', 'molduras', 'imagem',
+                                    'trocar', 'trocar', 'imagem', 'voltar'])
+        if escolha == 7:
             return
         if escolha == 0:
             opcoes = [(nome + (' ✓' if codigo == IDIOMA_ATUAL else ''))
@@ -2255,11 +2832,85 @@ def configuracoes(tela):
                 else:
                     tela.mensagem([T['imagem_coverswap_erro']])
             continue
+        if escolha == 4:
+            opcoes = [(T['fonte_iiddb'] + (' ✓' if cfg['primaria'] == 'iiddb' else '')),
+                      (T['fonte_sgdb'] + (' ✓' if cfg['primaria'] == 'sgdb' else '')),
+                      T['voltar']]
+            sel = tela.menu(opcoes, icones=[None, None, 'voltar'])
+            if sel < 2:
+                _sgdb_config_set('primaria', ('iiddb', 'sgdb')[sel])
+            continue
+        if escolha == 5:
+            opcoes = [(T['fonte_iiddb'] + (' ✓' if cfg['secundaria'] == 'iiddb' else '')),
+                      (T['fonte_sgdb'] + (' ✓' if cfg['secundaria'] == 'sgdb' else '')),
+                      (T['fonte_nenhuma'] + (' ✓' if cfg['secundaria'] == 'nenhuma' else '')),
+                      T['voltar']]
+            sel = tela.menu(opcoes, icones=[None, None, None, 'voltar'])
+            if sel < 3:
+                _sgdb_config_set('secundaria', ('iiddb', 'sgdb', 'nenhuma')[sel])
+            continue
+        if escolha == 6:
+            config_sgdb(tela)
+            continue
         capturado = tela.capturar_voltar()
         if capturado is not None:
             CONFIG['voltar'] = capturado
             gravar_config(CONFIG)
             tela.aplicar_voltar()
+
+
+def config_sgdb(tela):
+    """SteamGridDB filters (Settings > SteamGridDB), saved in
+    config.json: cover size, style, file type and tags. Animated and
+    epilepsy are never requested; the API has no sort or language
+    parameter, so it answers by score. The style applies to covers
+    and backgrounds (logos and icons have their own style sets)."""
+    while True:
+        cfg = sgdb_cfg()
+        estado = lambda v: T['ligado'] if v else T['desligado']
+        nome_mime = {'todos': T['sgdb_mime_todos'], 'png': 'PNG',
+                     'jpg': 'JPG', 'webp': 'WebP'}[cfg['mime']]
+        escolha = tela.menu([T['sgdb_dimensao'], T['sgdb_estilo'], T['sgdb_mime'],
+                             T['sgdb_humor'], T['sgdb_nsfw'], T['sgdb_untagged'],
+                             T['voltar']],
+                            [T['sgdb_dimensao_atual'].format(tamanho=cfg['grid_dimensao']),
+                             T['sgdb_estilo_atual'].format(estilo=T['sgdb_estilo_' + cfg['estilo']]),
+                             T['sgdb_mime_atual'].format(tipo=nome_mime),
+                             T['sgdb_humor_atual'].format(estado=estado(cfg['humor'])),
+                             T['sgdb_nsfw_atual'].format(estado=estado(cfg['nsfw'])),
+                             T['sgdb_untagged_atual'].format(estado=estado(cfg['untagged']))],
+                            icones=[None, None, None, None, None, None, 'voltar'])
+        if escolha == 6:
+            return
+        if escolha == 0:
+            opcoes = [(d + (' ✓' if d == cfg['grid_dimensao'] else ''))
+                      for d in SGDB_DIMENSOES]
+            opcoes.append(T['voltar'])
+            sel = tela.menu(opcoes, icones=[None] * len(SGDB_DIMENSOES) + ['voltar'])
+            if sel < len(SGDB_DIMENSOES):
+                _sgdb_config_set('grid_dimensao', SGDB_DIMENSOES[sel])
+            continue
+        if escolha == 1:
+            opcoes = [(T['sgdb_estilo_' + e] + (' ✓' if e == cfg['estilo'] else ''))
+                      for e in SGDB_ESTILOS]
+            opcoes.append(T['voltar'])
+            sel = tela.menu(opcoes, icones=[None] * len(SGDB_ESTILOS) + ['voltar'])
+            if sel < len(SGDB_ESTILOS):
+                _sgdb_config_set('estilo', SGDB_ESTILOS[sel])
+            continue
+        if escolha == 2:
+            opcoes = [(T['sgdb_mime_todos'] + (' ✓' if cfg['mime'] == 'todos' else '')),
+                      ('PNG' + (' ✓' if cfg['mime'] == 'png' else '')),
+                      ('JPG' + (' ✓' if cfg['mime'] == 'jpg' else '')),
+                      ('WebP' + (' ✓' if cfg['mime'] == 'webp' else '')),
+                      T['voltar']]
+            sel = tela.menu(opcoes, icones=[None, None, None, None, 'voltar'])
+            if sel < 4:
+                _sgdb_config_set('mime', ('todos', 'png', 'jpg', 'webp')[sel])
+            continue
+        # Toggles: Humor (3), Adult content (4), Untagged (5).
+        chave = ('humor', 'nsfw', 'untagged')[escolha - 3]
+        _sgdb_config_set(chave, not cfg[chave])
 
 
 def escolher_sistemas(tela):
@@ -2456,16 +3107,17 @@ def escolher_imagem(tela):
                        'capa_tipo': 'boxart'}
             if cache2.get(chave_j, {}).get('tipos'):
                 entrada['tipos'] = cache2[chave_j]['tipos']
+            _preservar_sgdb(cache2, chave_j, entrada)
             cache2[chave_j] = entrada
             gravar_cache(cache2)
             tela.mensagem([T['imagem_aplicada'].format(jogo=jogo['nome'] or jogo['md5'])])
 
 
 def assistente(tela):
-    """First-run wizard: shows only when there is no chave.txt yet.
+    """First-run wizard: shows only when there is no key-iidb.txt yet.
     Three steps — welcome, test connection, done — in the new visual.
     The key is never typed on the controller: step 1 explains where to
-    create it (accounts.iisu.network) and where to put the chave.txt
+    create it (accounts.iisu.network) and where to put the key-iidb.txt
     file, step 2 tests the connection. B skips the wizard anywhere;
     the app keeps working without a key (downloads just report the
     missing key, as before)."""
@@ -2475,7 +3127,8 @@ def assistente(tela):
         if passo == 1:
             sel = tela.menu([T['ast_continuar'], T['ast_pular']],
                             [T['ast_passo'].format(i=1), T['ast_bemvindo'],
-                             T['ast_oque'], T['ast_chave1'], T['ast_chave2']],
+                             T['ast_oque'], T['ast_chave1'], T['ast_chave2'],
+                             T['ast_chave3'], T['ast_chave4']],
                             icones=['sim', 'voltar'])
             if sel == 0:
                 passo = 2
@@ -2484,7 +3137,7 @@ def assistente(tela):
         elif passo == 2:
             sel = tela.menu([T['ast_testar'], T['voltar'], T['ast_pular']],
                             [T['ast_passo'].format(i=2), T['ast_chave1'],
-                             T['ast_chave2']],
+                             T['ast_chave2'], T['ast_chave3'], T['ast_chave4']],
                             icones=['sim', 'voltar', 'voltar'])
             if sel == 2:
                 return
@@ -2536,6 +3189,7 @@ def baixar_tipo(tela, tipo):
         estado['aviso'] = msg
 
     api = Api(chave, avisar=avisar)
+    sgdb = Sgdb(ler_chave_sgdb(), avisar=avisar) if ler_chave_sgdb() else None
     tela.progresso(T['conectando'], 0, 0)
     estado['parar'] = False
     try:
@@ -2544,16 +3198,18 @@ def baixar_tipo(tela, tipo):
         tela.progresso(T['lendo'], 0, 0, plano)
         if tipo == 'boxart':
             cont, linhas, parado = processar(
-                api, False, lambda t, a, b, capa=None: tela.progresso(t, a, b, estado['aviso'] or plano, capa=capa), parar)
+                api, False, lambda t, a, b, capa=None: tela.progresso(t, a, b, estado['aviso'] or plano, capa=capa), parar, sgdb=sgdb)
         else:
             cont, linhas, parado = processar_tipo(
-                api, tipo, lambda t, a, b, capa=None: tela.progresso(t, a, b, estado['aviso'] or plano, capa=capa), parar)
+                api, tipo, lambda t, a, b, capa=None: tela.progresso(t, a, b, estado['aviso'] or plano, capa=capa), parar, sgdb=sgdb)
     except ErroChave:
         tela.mensagem([T['chave_invalida']])
         return
     except urllib.error.URLError:
         tela.mensagem([T['sem_rede']])
         return
+    if sgdb is None and sgdb_configurado():
+        linhas.append(T['sgdb_sem_chave'])
     if not tela.tem_botao_voltar():
         linhas.append(T['aviso_sem_botao'])
     escrever_relatorio(cont, linhas, False, tipo=None if tipo == 'boxart' else tipo)
@@ -2647,6 +3303,7 @@ def modo_tela(pg):
             estado['aviso'] = msg
 
         api = Api(chave, avisar=avisar)
+        sgdb = Sgdb(ler_chave_sgdb(), avisar=avisar) if ler_chave_sgdb() else None
         tela.progresso(T['conectando'], 0, 0)
         estado['parar'] = False
         try:
@@ -2654,13 +3311,15 @@ def modo_tela(pg):
             plano = T['plano'].format(tier=(info.get('tier') or {}).get('name', '?'))
             tela.progresso(T['lendo'], 0, 0, plano)
             cont, linhas, parado = processar(
-                api, True, lambda t, a, b, capa=None: tela.progresso(t, a, b, estado['aviso'] or plano, capa=capa), parar)
+                api, True, lambda t, a, b, capa=None: tela.progresso(t, a, b, estado['aviso'] or plano, capa=capa), parar, sgdb=sgdb)
         except ErroChave:
             tela.mensagem([T['chave_invalida']])
             continue
         except urllib.error.URLError:
             tela.mensagem([T['sem_rede']])
             continue
+        if sgdb is None and sgdb_configurado():
+            linhas.append(T['sgdb_sem_chave'])
         if not tela.tem_botao_voltar():
             linhas.append(T['aviso_sem_botao'])
         escrever_relatorio(cont, linhas, True)

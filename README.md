@@ -2,7 +2,9 @@ CoverSwap
 =========
 
 App for Batocera / Knulli that swaps your game covers for the covers from
-[iiDB](https://iidb.iisu.network), using your own iiDB key.
+[iiDB](https://iidb.iisu.network), using your own iiDB key — and, when
+iiDB has nothing for a game, from [SteamGridDB](https://www.steamgriddb.com),
+using your own (optional) SteamGridDB key.
 
 - Identifies each game by the `<md5>` the Batocera scraper already wrote in `gamelist.xml`
   (and by name, when the hash is unknown).
@@ -59,6 +61,7 @@ No SSH and no terminal, like PortMaster:
    you delete the app or want to reinstall from scratch.
 6. Then open **Ports > CoverSwap**. The first time, the app's assistant
    asks for your iiDB key and tests the connection — the key is not asked for during installation.
+   It also mentions the optional SteamGridDB key (second image source).
 
 Details:
 - The installer needs internet and the public repository to download (the download is
@@ -87,7 +90,9 @@ Details:
    (If the folder is somewhere else, pass the path: `sh instalar.sh /path/to/CoverSwap`.)
 4. The installer copies the files to the right places (backing up anything that already
    exists as `*.bak`), asks for your iiDB key, tests the key on the spot and
-   creates `chave.txt`. If a `roms/ports/gamelist.xml` already exists, it merges the
+   creates `key-iidb.txt`, then asks for your SteamGridDB key (optional — Enter
+   skips it), tests it on the spot and creates `key-steamgriddb.txt`. If a
+   `roms/ports/gamelist.xml` already exists, it merges the
    CoverSwap block into it without deleting the rest.
 5. On the device: **Start > Game Settings > Update Gamelists**, so the
    item shows up in **Ports**, with cover and logo. (EmulationStation may overwrite
@@ -108,8 +113,10 @@ Details:
      `ports/images/CoverSwap-thumb-quadrado.png` and `ports/images/CoverSwap-marquee.png`)
      to `system/coverswap/` (they are the originals used by the **CoverSwap image**
      option in Settings).
-3. In `system/coverswap/`, create the file `chave.txt` with your key, on one line
-   (see `chave.txt.exemplo`).
+3. In `system/coverswap/`, create the file `key-iidb.txt` with your key, on one line
+   (see `key-iidb.txt.exemplo`). For the second source, create
+   `key-steamgriddb.txt` the same way with your free SteamGridDB key
+   (optional — without it, the app only uses iiDB).
 4. On the device: **Start > Game Settings > Update Gamelists**, so the
    item shows up in **Ports**, with cover and logo. (EmulationStation may overwrite
    `gamelist.xml` if it is open while you copy; if the cover doesn't appear, copy
@@ -137,6 +144,32 @@ Usage
   `relatorio.txt`. `gamelist.xml` is never edited. The originals are kept in
   `images/.originais-coverswap/`, so **Undo (restore the originals)** puts
   them all back — except the icons, which Undo never touches.
+- **Second source: SteamGridDB.** iiDB doesn't have every game, so the app
+  can also fetch from SteamGridDB when iiDB has nothing for a game and type.
+  In **Settings** you pick the **Primary source** (iiDB / SteamGridDB,
+  default iiDB) and the **Secondary source** (iiDB / SteamGridDB / None,
+  default SteamGridDB — only used when its key exists); each type tries the
+  primary first, then the secondary. SteamGridDB matches by name (the exact
+  name is preferred, and the game id is saved in `cache.json` so the search
+  happens once). Mapping: grids → covers (with the frame on top, like iiDB
+  covers), heroes → backgrounds, logos → marquee, icons → `icones/<system>/`.
+  Screenshots stay iiDB-only: SteamGridDB has none. `relatorio.txt` notes
+  the source of each image (iiDB / SteamGridDB). The same rule applies:
+  only files that already exist are replaced, `gamelist.xml` is never
+  edited. The SteamGridDB key is free (create one on the site, account
+  preferences page) and goes in `key-steamgriddb.txt` next to
+  `coverswap.py` — the installer asks for it (optional) and tests it, and
+  the first-run assistant mentions it. **Settings > SteamGridDB** has the
+  filters, all with safe defaults: cover size (600x900 rectangular, or
+  512x512 / 1024x1024 square), style (All / Alternate / Blurred / Material /
+  No logo / White logo — the style applies to covers and backgrounds; logos
+  and icons have their own style sets), file type (All / PNG / JPG / WebP)
+  and tags (Humor off, Adult content off, Untagged on). Animated art and
+  epilepsy are never requested (like the GIF rule). The API has no sort or
+  language parameter, so it answers by score. Free tier: about 500
+  requests/hour (not officially documented) — on a 429 the app waits once
+  and retries; if it keeps saying wait, it goes on with what it already
+  downloaded instead of freezing.
 - **Choose**: the pickers — **Choose systems** (which systems to process right
   now, A checks/unchecks, B goes back saving; with nothing checked, all systems
   are processed, as before), **Choose frame** (for a system, shows the frames
@@ -151,11 +184,15 @@ Usage
 - **Undo (restore the originals)**: puts all the original files back (covers, logos, backgrounds and screenshots; never the icons).
 - **Settings**: the app language (**Idioma / Language**: English or Português,
   default English), the **Back button** (press the button that goes back everywhere: menus,
-  message screens, and to stop the download), **Frames** (On/Off) and the
+  message screens, and to stop the download), **Frames** (On/Off), the
   **CoverSwap image** (**Rectangular** or **Square**: the cover shown for
   CoverSwap in Ports — the square one has the 1:1 format of the iiDB covers; applied
-  on the spot, just update the game lists to see it), saved in
-  `config.json` and remembered the next time you open it.
+  on the spot, just update the game lists to see it), the **Primary source**
+  and **Secondary source** (iiDB / SteamGridDB / None for the secondary) and
+  the **SteamGridDB** filters (cover size, style, file type, tags — see
+  above; the screen also shows whether the SteamGridDB key is set, never
+  the key itself), saved in `config.json` and remembered the next time you
+  open it.
 - **Update CoverSwap**: checks GitHub for a newer version (numbered
   versions, vX.Y.Z — the current version shows in the main menu, under the
   title). The check uses the normal GitHub page
@@ -168,7 +205,7 @@ Usage
   files in `roms/ports/` (`CoverSwap.sh`, `images/`), and also delivers
   the app images to `system/coverswap/` (`CoverSwap-thumb.png`,
   `CoverSwap-thumb-quadrado.png` and `CoverSwap-marquee.png`), and restarts the
-  app by itself. It never touches `gamelist.xml`, `chave.txt`,
+  app by itself. It never touches `gamelist.xml`, `key-iidb.txt`,
   `config.json`, `cache.json`, `molduras/` or the original covers. Without
   internet, it says it couldn't check. In text mode (via SSH) there is no
   update option: it only exists in the app with a screen.
@@ -176,11 +213,11 @@ Usage
 New version (how to cut a release)
 -------------------------------------
 The app only recognizes numbered versions, published as GitHub releases.
-To cut a new version (for example, 1.1.0):
+To cut a new version (for example, 1.2.0):
 
-1. Change the `VERSAO` constant in `coverswap.py` to `'1.1.0'` and merge the PR
+1. Change the `VERSAO` constant in `coverswap.py` to `'1.2.0'` and merge the PR
    that brings the change.
-2. On GitHub, under **Releases > Draft a new release**, create the tag `v1.1.0`
+2. On GitHub, under **Releases > Draft a new release**, create the tag `v1.2.0`
    (on the `main` branch) and write in the notes what changed, in plain English
    (the first lines show in the app, on the confirmation screen).
 3. Publish the release. Done: whoever opens **Update CoverSwap** will see the
@@ -205,18 +242,22 @@ Files in `system/coverswap/`
 -------------------------------
 | File            | What it is                                                   |
 |-----------------|--------------------------------------------------------------|
-| `chave.txt`     | Your iiDB key. Don't share it.                               |
+| `key-iidb.txt`  | Your iiDB key. Don't share it.                               |
+| `key-steamgriddb.txt` | Your SteamGridDB key (optional second source). Don't share it. |
 | `coverswap.py.bak` | Backup of the previous version, made by the in-app update. |
 | `CoverSwap-thumb.png` | Rectangular cover (600x800) of the app, original kept here. |
 | `CoverSwap-thumb-quadrado.png` | Square cover (800x800) of the app, original kept here. |
 | `CoverSwap-marquee.png` | Logo (marquee) of the app, original kept here.        |
-| `cache.json`    | What was already downloaded, per image type, and the images chosen per game (deleted by Undo). |
-| `config.json`   | Language, back button, frames and chosen systems/frames.     |
+| `cache.json`    | What was already downloaded, per image type, and the images chosen per game (deleted by Undo). It also keeps the SteamGridDB game id per game (`sgdb_id`), so the name search happens once. |
+| `config.json`   | Language, back button, frames, chosen systems/frames, image sources (primary/secondary) and SteamGridDB filters. |
 | `molduras/`     | Downloaded frames, one per system (cache).                   |
 | `icones/`       | Downloaded icons, one folder per system, named after the game (kept by Undo). |
 | `relatorio.txt` | Result of the last run, game by game.                        |
 | `saida.log`     | Error messages, if the app closes by itself.                 |
 | `install.log`   | Log of the last installation via the Ports menu (what was done and errors). |
+
+If you still have the old key files (`chave.txt` or `chave-steamgriddb.txt`), the app
+moves them to the new names by itself the next time it runs — nothing to do.
 
 
 About iiDB
@@ -225,6 +266,16 @@ The app only uses the public iiDB API, with each user's key and within the
 limits of the account's plan (when iiDB asks to wait, it waits). The iiDB terms
 (section 8) allow keeping the artwork returned by the API in a personal offline library.
 The key is only sent to the iiDB API, never to the image server.
+
+About SteamGridDB
+-----------------
+The app only uses the public SteamGridDB API v2, with each user's own free
+key (Bearer token) and within the free tier's limits (about 500
+requests/hour; on a 429 it waits once and retries, then goes on with what
+it already downloaded). The key is only sent to the SteamGridDB API, never
+to the image server. SteamGridDB artwork is made by the community; the
+app never asks for animated, epilepsy, NSFW or humor art unless the user
+turns the last two on in Settings > SteamGridDB.
 
 The CoverSwap cover and logo (`ports/images/`, drawings in `arte/`) were made for it:
 the rectangular cover (`capa.svg`, 600x800) and the square one (`capa-quadrada.svg`, 800x800, in
