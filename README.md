@@ -15,7 +15,16 @@ App for Batocera / Knulli that swaps your game covers for the covers from
   past the curve); the frame is downloaded once per system and kept in
   `molduras/`. The **Frames** option in Settings turns it on/off (default:
   on). Systems with no frame on iiDB just get the cover.
-- Remembers what it already downloaded (`cache.json`): running it again only fetches what changed.
+- Downloads more image types from iiDB, one at a time (**Download images**):
+  Covers (`boxart`), iiSU Box Arts (`iisu_boxart`, the border already baked in,
+  so no frame is downloaded or pasted), Logos (`logo`, over the `<marquee>`
+  file), Backgrounds (`background`, banner first and hero as a fallback, over
+  the `<fanart>` file), Screenshots (`screenshot`, over the `<image>` file) and
+  Icons (`icon`, saved to `icones/<system>/`, named after the game, for future
+  theme work — Undo never touches them). Only files that already exist are
+  replaced: a game without the field (or without the file) is skipped and
+  listed in `relatorio.txt`, and `gamelist.xml` is never edited.
+- Remembers what it already downloaded (`cache.json`), per image type: running it again only fetches what changed.
 - Games iiDB doesn't know, or that it isn't sure which they are, keep their current
   cover and show up in `relatorio.txt`.
 
@@ -110,22 +119,36 @@ Usage
 ---
 **Ports > CoverSwap.** Up and down on the D-pad selects; the confirm button (A) picks the option and the back button (B) goes back or exits.
 
-- **Replace all covers**: swaps the covers of all systems.
-- **Simulate (preview only, no changes)**: shows in `relatorio.txt` what would be swapped, without swapping anything.
-- **Undo (restore the originals)**: puts all the original covers back.
-- **Choose systems**: shows the systems that have games and lets you check which ones to
-  process right now (A checks/unchecks, B goes back saving). With nothing checked,
-  all systems are processed, as before.
-- **Choose frame**: for a system, shows the frames iiDB has for
-  it, one at a time (left/right changes, A confirms, B cancels) and saves the
-  chosen one, one per system. With no choice, the recommended frame applies. After
-  choosing, run **Replace all covers** to apply it.
-- **Choose game image**: for a system, shows its games (the ones that already
-  have a chosen image get a ✓); for a game, shows the covers iiDB has
-  for it, one at a time (left/right changes, A confirms, B
-  cancels). The image is applied on the spot (with the system's frame on top,
-  when frames are on) and saved in `cache.json`; **Replace all covers**
-  then uses the chosen image.
+- **Download images**: one option per image type — each downloads that type for
+  the chosen systems (see **Choose > Choose systems**), with progress and
+  cancel on the back button:
+
+  | Option | iiDB slot | It replaces the file of |
+  |--------|-----------|------------------------|
+  | Covers | `boxart` | `<thumbnail>` (with the frame on top, when frames are on) |
+  | iiSU Box Arts | `iisu_boxart` | `<thumbnail>` (no frame: the border is already baked in) |
+  | Logos | `logo` | `<marquee>` |
+  | Backgrounds | `background` | `<fanart>` |
+  | Screenshots | `screenshot` | `<image>` |
+  | Icons | `icon` | — (saved to `icones/<system>/`, named after the game) |
+
+  Only files that already exist are replaced, with the same name and format;
+  a game without the field (or without the file) is skipped and listed in
+  `relatorio.txt`. `gamelist.xml` is never edited. The originals are kept in
+  `images/.originais-coverswap/`, so **Undo (restore the originals)** puts
+  them all back — except the icons, which Undo never touches.
+- **Choose**: the pickers — **Choose systems** (which systems to process right
+  now, A checks/unchecks, B goes back saving; with nothing checked, all systems
+  are processed, as before), **Choose frame** (for a system, shows the frames
+  iiDB has for it, one at a time; with no choice, the recommended frame
+  applies — after choosing, run **Download images > Covers** to apply it) and
+  **Choose game image** (for a system, shows its games; for a game, shows the
+  covers iiDB has for it, one at a time — the image is applied on the spot,
+  with the system's frame on top when frames are on, and saved in `cache.json`;
+  **Download images > Covers** then uses the chosen image). The frame and game
+  image picks apply only to the covers (`boxart`).
+- **Simulate (preview only, no changes)**: shows in `relatorio.txt` what would be swapped, without swapping anything (covers only).
+- **Undo (restore the originals)**: puts all the original files back (covers, logos, backgrounds and screenshots; never the icons).
 - **Settings**: the app language (**Idioma / Language**: English or Português,
   default English), the **Back button** (press the button that goes back everywhere: menus,
   message screens, and to stop the download), **Frames** (On/Off) and the
@@ -187,9 +210,10 @@ Files in `system/coverswap/`
 | `CoverSwap-thumb.png` | Rectangular cover (600x800) of the app, original kept here. |
 | `CoverSwap-thumb-quadrado.png` | Square cover (800x800) of the app, original kept here. |
 | `CoverSwap-marquee.png` | Logo (marquee) of the app, original kept here.        |
-| `cache.json`    | What was already downloaded and the images chosen per game (deleted by Undo). |
+| `cache.json`    | What was already downloaded, per image type, and the images chosen per game (deleted by Undo). |
 | `config.json`   | Language, back button, frames and chosen systems/frames.     |
 | `molduras/`     | Downloaded frames, one per system (cache).                   |
+| `icones/`       | Downloaded icons, one folder per system, named after the game (kept by Undo). |
 | `relatorio.txt` | Result of the last run, game by game.                        |
 | `saida.log`     | Error messages, if the app closes by itself.                 |
 | `install.log`   | Log of the last installation via the Ports menu (what was done and errors). |
