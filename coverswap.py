@@ -41,6 +41,12 @@ How it works
     and fall back to the recommended cover if it is gone.
   - Games iiDB is not sure about ("needs_choice") or does not know
     ("not_found") are left alone and listed in relatorio.txt.
+  - Screen: dark Apple-style — near-black background, big title with
+    a green subtitle, rounded menu cards (the selected one in blue),
+    simple icons, and the cover of the game being processed next to
+    the progress bar. On the first run (no chave.txt yet), a short
+    wizard explains where to create the iiDB key and tests the
+    connection; it never asks for the key on the controller.
 
 Usage
   On the device: Ports > CoverSwap (screen and controller, pygame).
@@ -56,6 +62,7 @@ offline personal library. Artwork belongs to its respective owners.
 """
 import io
 import json
+import math
 import os
 
 os.environ.setdefault('PYGAME_HIDE_SUPPORT_PROMPT', '1')
@@ -85,6 +92,45 @@ ORIGINAIS = '.originais-coverswap'
 NAO_ACHADO_DIAS = 30      # "not_found" games are not asked again for this long
 IGNORAR = {'ports', 'pygame', 'imageviewer', 'recordings', 'library', 'tools', 'emulators', 'mpv'}
 
+# Dark Apple-style palette (see the mockup in coverswap-mockups/):
+# near-black background, big white title with a green subtitle, frosted
+# rounded cards, the selected card in soft blue, grey secondary text.
+COR_FUNDO = (12, 12, 14)
+COR_TITULO = (255, 255, 255)
+COR_SUB = (120, 200, 120)
+COR_TEXTO = (235, 235, 238)
+COR_TEXTO_FRACO = (160, 160, 165)
+COR_CARTAO = (38, 38, 44)
+COR_BORDA_CARTAO = (88, 88, 98)
+COR_SELECIONADO = (64, 130, 240)
+COR_TRILHO = (45, 45, 52)
+COR_AVISO = (230, 190, 90)
+COR_PILULA = (35, 35, 42)
+
+_CAMINHOS_FONTE = [
+    ('/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+     '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'),
+    ('/usr/share/fonts/dejavu/DejaVuSans.ttf',
+     '/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf'),
+    ('/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
+     '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf'),
+    ('/usr/share/fonts/TTF/DejaVuSans.ttf',
+     '/usr/share/fonts/TTF/DejaVuSans-Bold.ttf'),
+]
+
+
+def _carregar_fonte(pg, tamanho, negrito=False):
+    """A nicer font than pygame's default when the system has one
+    (Batocera ships DejaVu); falls back to the default font."""
+    for normal, bold in _CAMINHOS_FONTE:
+        caminho = bold if negrito else normal
+        if os.path.isfile(caminho):
+            try:
+                return pg.font.Font(caminho, tamanho)
+            except Exception:  # noqa: BLE001 - try the next one
+                continue
+    return pg.font.Font(None, tamanho)
+
 
 # ---------------------------------------------------------------- texts
 # Every string the user sees lives here, in each language. `T` always holds
@@ -95,8 +141,8 @@ TRADUCOES = {
         'titulo': 'CoverSwap',
         'sub': 'Troca as capas dos jogos pelas do iiDB (iisu.network)',
         'trocar': 'Trocar todas as capas',
-        'simular': 'Simular (mostra o que mudaria, sem trocar)',
-        'desfazer': 'Desfazer (voltar as capas originais)',
+        'simular': 'Simular (só mostra, não troca)',
+        'desfazer': 'Desfazer (voltar as originais)',
         'config': 'Configurações',
         'idioma': 'Idioma / Language',
         'voltar': 'Voltar',
@@ -154,12 +200,9 @@ TRADUCOES = {
         'resumo2': 'Não encontrados: {nao_achados}   Incertos: {incertos}   Erros: {erros}',
         'relatorio': 'Detalhes em relatorio.txt. Reinicie o EmulationStation para ver as capas novas.',
         'desfeito': 'Capas originais de volta: {n}',
-        'cancelar': 'Aperte B para parar',
         'cancelar_qualquer': 'Aperte qualquer botão para parar',
         'cancelado': 'Parado. O que já foi trocado continua trocado.',
         'aguarde_limite': 'Limite de pedidos do iiDB: aguardando {s} s...',
-        'botao': 'Aperte qualquer botão para voltar',
-        'voltar_msg': 'Aperte B para voltar',
         'confirma': 'Trocar todas as capas? (as originais ficam guardadas)',
         'sim': 'Sim, trocar',
         'nao': 'Não, voltar',
@@ -176,13 +219,25 @@ TRADUCOES = {
         'aviso_sem_botao': 'AVISO   Sem botão de voltar definido: '
                            'qualquer botão cancela o download. Defina em '
                            'Configurações > Botão de voltar.',
+        'rodape_confirmar': 'confirmar',
+        'rodape_voltar': 'voltar',
+        'rodape_parar': 'parar',
+        'ast_bemvindo': 'Bem-vindo ao CoverSwap!',
+        'ast_oque': 'O CoverSwap troca as capas dos seus jogos pelas capas do iiDB.',
+        'ast_chave1': 'Crie sua chave em accounts.iisu.network',
+        'ast_chave2': 'Depois, coloque a chave no arquivo chave.txt, na pasta system/coverswap/',
+        'ast_continuar': 'Continuar',
+        'ast_pular': 'Pular',
+        'ast_testar': 'Testar conexão',
+        'ast_pronto': 'Pronto! A chave funciona.',
+        'ast_passo': 'Passo {i} de 3',
     },
     'en': {
         'titulo': 'CoverSwap',
         'sub': 'Swaps your game covers for the iiDB ones (iisu.network)',
         'trocar': 'Replace all covers',
-        'simular': 'Simulate (shows what would change, without replacing)',
-        'desfazer': 'Undo (restore the original covers)',
+        'simular': 'Simulate (preview only, no changes)',
+        'desfazer': 'Undo (restore the originals)',
         'config': 'Settings',
         'idioma': 'Idioma / Language',
         'voltar': 'Back',
@@ -240,12 +295,9 @@ TRADUCOES = {
         'resumo2': 'Not found: {nao_achados}   Uncertain: {incertos}   Errors: {erros}',
         'relatorio': 'Details in relatorio.txt. Restart EmulationStation to see the new covers.',
         'desfeito': 'Original covers restored: {n}',
-        'cancelar': 'Press B to stop',
         'cancelar_qualquer': 'Press any button to stop',
         'cancelado': 'Stopped. Covers already replaced stay replaced.',
         'aguarde_limite': 'iiDB request limit: waiting {s} s...',
-        'botao': 'Press any button to go back',
-        'voltar_msg': 'Press B to go back',
         'confirma': 'Replace all covers? (the originals are kept safe)',
         'sim': 'Yes, replace',
         'nao': 'No, go back',
@@ -262,6 +314,18 @@ TRADUCOES = {
         'aviso_sem_botao': 'WARNING   No back button set: '
                            'any button cancels the download. Set it in '
                            'Settings > Back button.',
+        'rodape_confirmar': 'confirm',
+        'rodape_voltar': 'back',
+        'rodape_parar': 'stop',
+        'ast_bemvindo': 'Welcome to CoverSwap!',
+        'ast_oque': 'CoverSwap swaps your game covers for the iiDB ones.',
+        'ast_chave1': 'Create your key at accounts.iisu.network',
+        'ast_chave2': 'Then put the key in the chave.txt file, in the system/coverswap/ folder',
+        'ast_continuar': 'Continue',
+        'ast_pular': 'Skip',
+        'ast_testar': 'Test connection',
+        'ast_pronto': 'Done! The key works.',
+        'ast_passo': 'Step {i} of 3',
     },
 }
 IDIOMAS = [('pt-BR', 'Português'), ('en', 'English')]
@@ -687,7 +751,8 @@ def processar(api, simular, progresso, parar):
         if parar():
             return cont, linhas, True
         lote = pendentes[i:i + LOTE]
-        progresso(T['sistema'].format(sis=lote[0][1], i=feitos + 1, n=total), feitos, total)
+        progresso(T['sistema'].format(sis=lote[0][1], i=feitos + 1, n=total), feitos, total,
+                  capa=(lote[0][2]['nome'], lote[0][2]['capa']))
         pedidos = []
         for _, s, j in lote:
             chave_pedido = f"{s}/{j['md5'] or j['nome']}"
@@ -768,7 +833,8 @@ def processar(api, simular, progresso, parar):
                 linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {e}")
         if not simular:
             gravar_cache(cache)
-        progresso(T['sistema'].format(sis=lote[-1][1], i=feitos, n=total), feitos, total)
+        progresso(T['sistema'].format(sis=lote[-1][1], i=feitos, n=total), feitos, total,
+                  capa=(lote[-1][2]['nome'], lote[-1][2]['capa']))
         time.sleep(PAUSA)
     return cont, linhas, False
 
@@ -804,7 +870,7 @@ def modo_texto(args):
     try:
         info = api.acesso()
         print(T['plano'].format(tier=(info.get('tier') or {}).get('name', '?')))
-        cont, linhas, _ = processar(api, simular, lambda t, a, b: print(f'\r{t}   ', end='', flush=True),
+        cont, linhas, _ = processar(api, simular, lambda t, a, b, capa=None: print(f'\r{t}   ', end='', flush=True),
                                     lambda: False)
     except ErroChave:
         print(T['chave_invalida'])
@@ -885,11 +951,35 @@ class Tela:
         self.tela = pg.display.set_mode((1280, 720) if janela else tam, 0 if janela else pg.FULLSCREEN)
         pg.mouse.set_visible(False)
         self.w, self.h = self.tela.get_size()
-        self.f_titulo = pg.font.Font(None, int(self.h * 0.09))
-        self.f = pg.font.Font(None, int(self.h * 0.055))
-        self.f_peq = pg.font.Font(None, int(self.h * 0.042))
+        self._fontes = {}
+        self.f_titulo = self.fonte(int(self.h * 0.11), negrito=True)
+        self.f_sub = self.fonte(int(self.h * 0.045), negrito=True)
+        self.f = self.fonte(int(self.h * 0.05))
+        self.f_peq = self.fonte(int(self.h * 0.04))
+        self.f_peq_b = self.fonte(int(self.h * 0.04), negrito=True)
         self.eixo_livre = True
         self.eixo_livre_h = True
+        self._previa_cache = (None, None)   # (path, surface) of the progress thumbnail
+        self.logo = self._carregar_logo()
+
+    def fonte(self, tamanho, negrito=False):
+        """Cached font: DejaVu (or Liberation) when present, else default."""
+        chave = (tamanho, negrito)
+        if chave not in self._fontes:
+            self._fontes[chave] = _carregar_fonte(self.pg, tamanho, negrito)
+        return self._fontes[chave]
+
+    def _carregar_logo(self):
+        """The CoverSwap cover for the menu side panel, when the app was
+        installed with the ports images (roms/ports/images/)."""
+        for caminho in (os.path.join(ROMS, 'ports', 'images', 'CoverSwap-thumb.png'),
+                        os.path.join(PASTA, 'CoverSwap-thumb.png')):
+            try:
+                if os.path.isfile(caminho):
+                    return self.pg.image.load(caminho)
+            except Exception:  # noqa: BLE001 - no side panel, menu still works
+                continue
+        return None
 
     def aplicar_voltar(self):
         """(Re-)reads the back button: config.json wins, then es_input.cfg.
@@ -974,28 +1064,172 @@ class Tela:
                 self.controles.append(pg.joystick.Joystick(e.device_index))
         return saida
 
-    def texto(self, t, y, fonte=None, cor=(235, 235, 235), centro=True):
+    def texto(self, t, y, fonte=None, cor=COR_TEXTO, centro=True):
         s = (fonte or self.f).render(t, True, cor)
-        x = (self.w - s.get_width()) // 2 if centro else int(self.w * 0.08)
+        x = (self.w - s.get_width()) // 2 if centro else int(self.w * 0.05)
         self.tela.blit(s, (x, y))
         return y + s.get_height() + int(self.h * 0.015)
 
     def fundo(self, subtitulo=True):
-        self.tela.fill((20, 20, 20))
-        self.pg.draw.rect(self.tela, (29, 79, 160), (0, 0, self.w, int(self.h * 0.012)))
-        y = self.texto(T['titulo'], int(self.h * 0.06), self.f_titulo)
+        """Near-black background, big title top-left with a green
+        subtitle underneath — the dark Apple-style look."""
+        self.tela.fill(COR_FUNDO)
+        y = int(self.h * 0.05)
+        s = self.f_titulo.render(T['titulo'], True, COR_TITULO)
+        self.tela.blit(s, (int(self.w * 0.05), y))
+        y += s.get_height() + int(self.h * 0.005)
         if subtitulo:
-            y = self.texto(T['sub'], y, self.f_peq, (160, 160, 160))
-        return y + int(self.h * 0.04)
+            s = self.f_sub.render(T['sub'], True, COR_SUB)
+            self.tela.blit(s, (int(self.w * 0.05), y))
+            y += s.get_height()
+        return y + int(self.h * 0.035)
 
-    def _corta(self, t):
-        """Cuts a long option to the screen width, with '...' at the end."""
-        limite = int(self.w * 0.92)
-        if self.f.size(t)[0] <= limite:
+    def _corta(self, t, fonte=None, limite=None):
+        """Cuts a long option to the given width, with '...' at the end."""
+        fonte = fonte or self.f
+        limite = int(self.w * 0.92) if limite is None else limite
+        if fonte.size(t)[0] <= limite:
             return t
-        while t and self.f.size(t + '...')[0] > limite:
+        while t and fonte.size(t + '...')[0] > limite:
             t = t[:-1]
         return t + '...'
+
+    def _quebra(self, t, fonte, largura):
+        """Wraps a long line at word boundaries so it fits the width."""
+        palavras = t.split(' ')
+        linhas, atual = [], ''
+        for p in palavras:
+            teste = (atual + ' ' + p).strip()
+            if fonte.size(teste)[0] <= largura or not atual:
+                atual = teste
+            else:
+                linhas.append(atual)
+                atual = p
+        if atual:
+            linhas.append(atual)
+        return linhas or ['']
+
+    def _icone(self, tipo, x, y, s, cor):
+        """A simple geometric icon, drawn with pygame primitives — no
+        external images. (x, y) is the top-left corner, s the size."""
+        pg = self.pg
+        g = max(2, s // 12)   # line width
+        if tipo == 'trocar':
+            pg.draw.rect(self.tela, cor, (x, y + s // 5, s * 3 // 5, s * 11 // 20), 2,
+                         border_radius=3)
+            pg.draw.rect(self.tela, cor, (x + s * 2 // 5, y + s * 3 // 10, s * 3 // 5, s * 11 // 20),
+                         border_radius=3)
+        elif tipo == 'simular':
+            pg.draw.polygon(self.tela, cor, [(x, y), (x, y + s), (x + s // 2, y + s // 2)])
+            pg.draw.polygon(self.tela, cor, [(x + s // 2, y), (x + s // 2, y + s),
+                                             (x + s, y + s // 2)])
+        elif tipo == 'desfazer':
+            pg.draw.arc(self.tela, cor, (x, y, s, s), 0.6, 4.6, g)
+            pg.draw.polygon(self.tela, cor, [(x + s // 8, y + s // 4),
+                                             (x + s // 8, y + s * 5 // 8),
+                                             (x + s * 3 // 8, y + s * 7 // 16)])
+        elif tipo == 'sistemas':
+            pg.draw.rect(self.tela, cor, (x, y + s // 4, s, s * 5 // 8), border_radius=s // 5)
+            pg.draw.rect(self.tela, cor, (x + s // 8, y + s * 7 // 16, s // 4, s // 8))
+            pg.draw.rect(self.tela, cor, (x + s * 3 // 16, y + s * 3 // 8, s // 8, s // 4))
+            pg.draw.circle(self.tela, cor, (x + s * 11 // 16, y + s * 7 // 16), s // 16)
+            pg.draw.circle(self.tela, cor, (x + s * 13 // 16, y + s * 9 // 16), s // 16)
+        elif tipo == 'moldura':
+            pg.draw.rect(self.tela, cor, (x, y, s, s), 2, border_radius=3)
+            pg.draw.rect(self.tela, cor, (x + s // 5, y + s // 5, s * 3 // 5, s * 3 // 5), 2,
+                         border_radius=2)
+        elif tipo == 'imagem':
+            pg.draw.rect(self.tela, cor, (x, y, s, s), 2, border_radius=3)
+            pg.draw.circle(self.tela, cor, (x + s // 4, y + s // 4), s // 8)
+            pg.draw.polygon(self.tela, cor, [(x + s // 8, y + s * 7 // 8),
+                                             (x + s * 7 // 16, y + s * 7 // 16),
+                                             (x + s * 5 // 8, y + s * 7 // 8)])
+        elif tipo == 'config':
+            pg.draw.circle(self.tela, cor, (x + s // 2, y + s // 2), s * 3 // 8, 2)
+            for k in range(8):
+                ang = k * 3.14159 / 4
+                # spokes: from the ring outwards
+                cx, cy = x + s // 2, y + s // 2
+                r1, r2 = s * 0.36, s * 0.5
+                pg.draw.line(self.tela, cor,
+                             (cx + r1 * math.cos(ang), cy + r1 * math.sin(ang)),
+                             (cx + r2 * math.cos(ang), cy + r2 * math.sin(ang)), g)
+            pg.draw.circle(self.tela, cor, (x + s // 2, y + s // 2), s // 10)
+        elif tipo == 'sair':
+            pg.draw.rect(self.tela, cor, (x, y + s // 8, s * 5 // 8, s * 3 // 4), 2,
+                         border_radius=2)
+            pg.draw.line(self.tela, cor, (x + s * 3 // 8, y + s // 2),
+                         (x + s * 7 // 8, y + s // 2), g)
+            pg.draw.polygon(self.tela, cor, [(x + s * 7 // 8, y + s * 3 // 8),
+                                             (x + s * 7 // 8, y + s * 5 // 8),
+                                             (x + s, y + s // 2)])
+        elif tipo == 'idioma':
+            pg.draw.circle(self.tela, cor, (x + s // 2, y + s // 2), s // 2, 2)
+            pg.draw.ellipse(self.tela, cor, (x + s * 5 // 16, y, s * 3 // 8, s), 2)
+            pg.draw.line(self.tela, cor, (x, y + s // 2), (x + s, y + s // 2), 2)
+        elif tipo == 'botao_voltar':
+            pg.draw.circle(self.tela, cor, (x + s // 2, y + s // 2), s // 2, 2)
+            b = self.f_peq_b.render('B', True, cor)
+            self.tela.blit(b, (x + (s - b.get_width()) // 2, y + (s - b.get_height()) // 2))
+        elif tipo == 'voltar':
+            pg.draw.line(self.tela, cor, (x + s * 7 // 8, y + s // 2),
+                         (x + s * 1 // 8, y + s // 2), g)
+            pg.draw.polygon(self.tela, cor, [(x + s // 8, y + s // 2),
+                                             (x + s * 3 // 8, y + s * 3 // 8),
+                                             (x + s * 3 // 8, y + s * 5 // 8)])
+        elif tipo == 'sim':
+            pg.draw.lines(self.tela, cor, False,
+                          [(x, y + s // 2), (x + s // 3, y + s * 3 // 4),
+                           (x + s, y + s // 8)], g + 1)
+        else:
+            pg.draw.circle(self.tela, cor, (x + s // 2, y + s // 2), s // 4)
+
+    def _cartao(self, x, y, larg, alt, selecionado):
+        """One rounded menu card: frosted dark when idle, soft blue
+        when selected, like the mockup."""
+        raio = max(8, int(self.h * 0.022))
+        caixa = self.pg.Rect(x, y, larg, alt)
+        if selecionado:
+            self.pg.draw.rect(self.tela, COR_SELECIONADO, caixa, border_radius=raio)
+        else:
+            self.pg.draw.rect(self.tela, COR_CARTAO, caixa, border_radius=raio)
+            self.pg.draw.rect(self.tela, COR_BORDA_CARTAO, caixa, 2, border_radius=raio)
+        return caixa
+
+    def _rodape(self, itens):
+        """Bottom-right pills: [('A', 'confirm'), ('B', 'back')]."""
+        alt = self.f_peq.get_height() + int(self.h * 0.018)
+        x = self.w - int(self.w * 0.03)
+        y = self.h - alt - int(self.h * 0.025)
+        for letra, texto in reversed(itens):
+            s_letra = self.f_peq_b.render(letra, True, COR_TITULO)
+            s_texto = self.f_peq.render(texto, True, (205, 205, 210))
+            larg = s_letra.get_width() + s_texto.get_width() + int(self.w * 0.03)
+            x -= larg
+            caixa = self.pg.Rect(x, y, larg, alt)
+            self.pg.draw.rect(self.tela, COR_PILULA, caixa, border_radius=alt // 2)
+            self.pg.draw.rect(self.tela, COR_BORDA_CARTAO, caixa, 1, border_radius=alt // 2)
+            self.tela.blit(s_letra, (x + int(self.w * 0.012), y + (alt - s_letra.get_height()) // 2))
+            self.tela.blit(s_texto, (x + int(self.w * 0.012) + s_letra.get_width() + int(self.w * 0.008),
+                                     y + (alt - s_texto.get_height()) // 2))
+            x -= int(self.w * 0.012)
+
+    def _previa(self, capa):
+        """(name, surface) of the cover file in capa=(name, path), cached
+        by path; (name, None) when there is no file to show."""
+        if not capa:
+            return None, None
+        nome, caminho = capa
+        if not caminho or not os.path.isfile(caminho):
+            return nome, None
+        if self._previa_cache[0] == caminho:
+            return nome, self._previa_cache[1]
+        try:
+            sup = self.pg.image.load(caminho)
+        except Exception:  # noqa: BLE001 - no preview, progress still works
+            return nome, None
+        self._previa_cache = (caminho, sup)
+        return nome, sup
 
     def _seta(self, x, y, cima=True):
         """Small scroll arrow (no text needed) at the top/bottom edge."""
@@ -1006,38 +1240,53 @@ class Tela:
             pontos = [(x - a, y), (x + a, y), (x, y + a)]
         self.pg.draw.polygon(self.tela, (160, 160, 160), pontos)
 
-    def menu(self, opcoes, linhas_extra=()):
+    def menu(self, opcoes, linhas_extra=(), icones=None, painel=False):
         """Up/down moves, A selects, B/Esc picks the last option. Long
         lists scroll: only the rows that fit on screen are drawn, with
         arrows at the top/bottom when there is more to see, and long
-        names are cut to fit the screen width."""
+        names are cut to fit the card. Cards are rounded, the selected
+        one in soft blue, with a simple icon when `icones` names one
+        per option. With `painel`, the CoverSwap cover shows on the
+        right, like the mockup."""
         sel = 0
         inicio = 0
         relogio = self.pg.time.Clock()
+        x0 = int(self.w * 0.05)
+        larg = int(self.w * 0.68)
+        pad = int(self.h * 0.016)
+        tam_icone = int(self.f.get_height() * 0.85)
         while True:
             y0 = self.fundo()
             for t in linhas_extra:
-                y0 = self.texto(t, y0, self.f_peq, (200, 200, 120))
+                y0 = self.texto(t, y0, self.f_peq, COR_TEXTO_FRACO, centro=False)
             y0 += int(self.h * 0.02)
-            passo = self.f.get_height() + int(self.h * 0.015) + int(self.h * 0.01)
-            max_vis = max(1, (self.h - y0 - int(self.h * 0.05)) // passo)
+            passo = self.f.get_height() + 2 * pad + int(self.h * 0.01)
+            max_vis = max(1, (self.h - y0 - int(self.h * 0.09)) // passo)
             if sel < inicio:
                 inicio = sel
             elif sel >= inicio + max_vis:
                 inicio = sel - max_vis + 1
             for k, i in enumerate(range(inicio, min(len(opcoes), inicio + max_vis))):
-                t = self._corta(opcoes[i])
                 y = y0 + k * passo
-                if i == sel:
-                    s = self.f.render(t, True, (255, 255, 255))
-                    caixa = self.pg.Rect(0, 0, s.get_width() + 40, s.get_height() + 16)
-                    caixa.center = (self.w // 2, y + s.get_height() // 2)
-                    self.pg.draw.rect(self.tela, (29, 79, 160), caixa, border_radius=12)
-                self.texto(t, y, cor=(255, 255, 255) if i == sel else (150, 150, 150))
+                alt = self.f.get_height() + 2 * pad
+                self._cartao(x0, y, larg, alt, i == sel)
+                tem_icone = bool(icones) and i < len(icones) and icones[i]
+                tx = x0 + pad
+                if tem_icone:
+                    self._icone(icones[i], tx, y + (alt - tam_icone) // 2, tam_icone,
+                               COR_TITULO if i == sel else (200, 200, 205))
+                    tx += tam_icone + pad
+                limite = x0 + larg - pad - tx
+                s = self.f.render(self._corta(opcoes[i], self.f, limite), True,
+                                  COR_TITULO if i == sel else (210, 210, 215))
+                self.tela.blit(s, (tx, y + (alt - s.get_height()) // 2))
             if inicio > 0:
-                self._seta(self.w // 2, int(self.h * 0.02), cima=True)
+                self._seta(x0 + larg // 2, y0 - int(self.h * 0.028), cima=True)
             if inicio + max_vis < len(opcoes):
-                self._seta(self.w // 2, self.h - int(self.h * 0.03), cima=False)
+                self._seta(x0 + larg // 2, self.h - int(self.h * 0.075), cima=False)
+            if painel and self.logo is not None:
+                self._painel_logo(y0)
+            self._rodape([('A', T['rodape_confirmar']), ('B', T['rodape_voltar'])])
             self.pg.display.flip()
             for ev in self.eventos():
                 if ev == 'cima':
@@ -1052,8 +1301,26 @@ class Tela:
                     return len(opcoes) - 1
             relogio.tick(30)
 
+    def _painel_logo(self, y0):
+        """The CoverSwap cover in a rounded card on the right, like the
+        mockup's preview panel."""
+        px = int(self.w * 0.76)
+        pw = int(self.w * 0.19)
+        ph = int(self.h * 0.52)
+        caixa = self.pg.Rect(px, y0, pw, ph)
+        self.pg.draw.rect(self.tela, COR_CARTAO, caixa, border_radius=18)
+        self.pg.draw.rect(self.tela, COR_BORDA_CARTAO, caixa, 2, border_radius=18)
+        w, h = self.logo.get_size()
+        f = min((pw - 24) / w, (ph - 24) / h)
+        novo = (max(1, round(w * f)), max(1, round(h * f)))
+        try:
+            sup = self.pg.transform.smoothscale(self.logo, novo)
+        except ValueError:          # 8-bit images: smoothscale needs 24/32 bits
+            sup = self.pg.transform.scale(self.logo, novo)
+        self.tela.blit(sup, (px + (pw - novo[0]) // 2, y0 + (ph - novo[1]) // 2))
+
     def lista_marcacao(self, opcoes, marcadas, linhas_extra=()):
-        """Checklist: up/down moves, A toggles the [x], B goes back.
+        """Checklist: up/down moves, A toggles the checkbox, B goes back.
         Returns the set of selected indices. Long lists scroll, like
         menu(): only the rows that fit on screen are drawn, with
         arrows at the top/bottom when there is more to see."""
@@ -1063,30 +1330,42 @@ class Tela:
         inicio = 0
         marcadas = set(marcadas)
         relogio = self.pg.time.Clock()
+        x0 = int(self.w * 0.05)
+        larg = int(self.w * 0.68)
+        pad = int(self.h * 0.016)
+        lado = int(self.f.get_height() * 0.7)
         while True:
             y0 = self.fundo()
             for t in linhas_extra:
-                y0 = self.texto(t, y0, self.f_peq, (200, 200, 120))
+                y0 = self.texto(t, y0, self.f_peq, COR_TEXTO_FRACO, centro=False)
             y0 += int(self.h * 0.02)
-            passo = self.f.get_height() + int(self.h * 0.015) + int(self.h * 0.01)
-            max_vis = max(1, (self.h - y0 - int(self.h * 0.05)) // passo)
+            passo = self.f.get_height() + 2 * pad + int(self.h * 0.01)
+            max_vis = max(1, (self.h - y0 - int(self.h * 0.09)) // passo)
             if sel < inicio:
                 inicio = sel
             elif sel >= inicio + max_vis:
                 inicio = sel - max_vis + 1
             for k, i in enumerate(range(inicio, min(len(opcoes), inicio + max_vis))):
-                texto = self._corta(('[x] ' if i in marcadas else '[ ] ') + opcoes[i])
                 y = y0 + k * passo
-                if i == sel:
-                    s = self.f.render(texto, True, (255, 255, 255))
-                    caixa = self.pg.Rect(0, 0, s.get_width() + 40, s.get_height() + 16)
-                    caixa.center = (self.w // 2, y + s.get_height() // 2)
-                    self.pg.draw.rect(self.tela, (29, 79, 160), caixa, border_radius=12)
-                self.texto(texto, y, cor=(255, 255, 255) if i == sel else (150, 150, 150))
+                alt = self.f.get_height() + 2 * pad
+                self._cartao(x0, y, larg, alt, i == sel)
+                cx, cy = x0 + pad, y + (alt - lado) // 2
+                self.pg.draw.rect(self.tela, COR_TITULO if i == sel else (170, 170, 175),
+                                  (cx, cy, lado, lado), 2, border_radius=5)
+                if i in marcadas:
+                    self.pg.draw.lines(self.tela, COR_TITULO if i == sel else (170, 170, 175),
+                                       False, [(cx + 2, cy + lado // 2),
+                                               (cx + lado // 3, cy + lado - 3),
+                                               (cx + lado - 2, cy + 2)], 3)
+                limite = larg - lado - 3 * pad
+                s = self.f.render(self._corta(opcoes[i], self.f, limite), True,
+                                  COR_TITULO if i == sel else (210, 210, 215))
+                self.tela.blit(s, (cx + lado + pad, y + (alt - s.get_height()) // 2))
             if inicio > 0:
-                self._seta(self.w // 2, int(self.h * 0.02), cima=True)
+                self._seta(x0 + larg // 2, y0 - int(self.h * 0.028), cima=True)
             if inicio + max_vis < len(opcoes):
-                self._seta(self.w // 2, self.h - int(self.h * 0.03), cima=False)
+                self._seta(x0 + larg // 2, self.h - int(self.h * 0.075), cima=False)
+            self._rodape([('A', T['rodape_confirmar']), ('B', T['rodape_voltar'])])
             self.pg.display.flip()
             for ev in self.eventos():
                 if ev == 'cima':
@@ -1128,13 +1407,15 @@ class Tela:
             except ValueError:          # 8-bit images: smoothscale needs 24/32 bits
                 sup = pg.transform.scale(sup, novo)
             x = (self.w - novo[0]) // 2
-            pg.draw.rect(self.tela, (200, 200, 200), (x, y, novo[0], novo[1]))
+            fundo_img = self.pg.Rect(x - 12, y - 12, novo[0] + 24, novo[1] + 24)
+            self.pg.draw.rect(self.tela, COR_CARTAO, fundo_img, border_radius=18)
+            self.pg.draw.rect(self.tela, COR_BORDA_CARTAO, fundo_img, 2, border_radius=18)
             self.tela.blit(sup, (x, y))
             legenda = T['moldura_n_de'].format(i=idx + 1, n=len(candidatos))
             if idx == atual:
                 legenda += ' ' + T['moldura_atual']
             y = self.texto(legenda, y + novo[1] + int(self.h * 0.02))
-            self.texto(T['moldura_ajuda'], y, self.f_peq, (160, 160, 160))
+            self.texto(T['moldura_ajuda'], y, self.f_peq, COR_TEXTO_FRACO)
             pg.display.flip()
             for ev in self.eventos():
                 if ev == 'esquerda':
@@ -1173,12 +1454,15 @@ class Tela:
             except ValueError:          # 8-bit images: smoothscale needs 24/32 bits
                 sup = pg.transform.scale(sup, novo)
             x = (self.w - novo[0]) // 2
+            fundo_img = self.pg.Rect(x - 12, y - 12, novo[0] + 24, novo[1] + 24)
+            self.pg.draw.rect(self.tela, COR_CARTAO, fundo_img, border_radius=18)
+            self.pg.draw.rect(self.tela, COR_BORDA_CARTAO, fundo_img, 2, border_radius=18)
             self.tela.blit(sup, (x, y))
             legenda = T['imagem_n_de'].format(i=idx + 1, n=len(candidatos))
             if idx == atual:
                 legenda += ' ' + T['moldura_atual']
             y = self.texto(legenda, y + novo[1] + int(self.h * 0.02))
-            self.texto(T['moldura_ajuda'], y, self.f_peq, (160, 160, 160))
+            self.texto(T['moldura_ajuda'], y, self.f_peq, COR_TEXTO_FRACO)
             pg.display.flip()
             for ev in self.eventos():
                 if ev == 'esquerda':
@@ -1196,30 +1480,58 @@ class Tela:
         while True:
             y = self.fundo(False)
             for t in linhas:
-                y = self.texto(t, y, self.f_peq if len(t) > 60 else self.f)
+                fonte = self.f_peq if len(t) > 60 else self.f
+                for pedaco in self._quebra(t, fonte, int(self.w * 0.9)):
+                    y = self.texto(pedaco, y, fonte, centro=False)
             if self.tem_botao_voltar():
-                self.texto(T['voltar_msg'], int(self.h * 0.88), self.f_peq, (130, 130, 130))
+                self._rodape([('B', T['rodape_voltar'])])
                 avancar = ('voltar', 'sair')
             else:
-                self.texto(T['botao'], int(self.h * 0.88), self.f_peq, (130, 130, 130))
+                self._rodape([('A', T['rodape_confirmar']), ('B', T['rodape_voltar'])])
                 avancar = ('ok', 'voltar', 'sair')
             self.pg.display.flip()
             if any(ev in avancar for ev in self.eventos()):
                 return
             self.pg.time.wait(30)
 
-    def progresso(self, titulo, feitos, total, aviso=''):
+    def progresso(self, titulo, feitos, total, aviso='', capa=None):
+        """Progress bar on the left, the cover of the game being
+        processed in a card on the right (capa is (name, path))."""
         y = self.fundo(False)
-        y = self.texto(titulo, y)
-        x0, larg, alt = int(self.w * 0.15), int(self.w * 0.7), int(self.h * 0.03)
-        self.pg.draw.rect(self.tela, (60, 60, 60), (x0, y + 20, larg, alt), border_radius=alt // 2)
+        y = self.texto(titulo, y, centro=False)
+        y += int(self.h * 0.02)
+        x0, larg, alt = int(self.w * 0.05), int(self.w * 0.55), int(self.h * 0.03)
+        self.pg.draw.rect(self.tela, COR_TRILHO, (x0, y, larg, alt), border_radius=alt // 2)
         if total:
-            self.pg.draw.rect(self.tela, (29, 79, 160),
-                              (x0, y + 20, max(alt, larg * feitos // total), alt), border_radius=alt // 2)
+            self.pg.draw.rect(self.tela, COR_SELECIONADO,
+                              (x0, y, max(alt, larg * feitos // total), alt), border_radius=alt // 2)
         if aviso:
-            self.texto(aviso, y + 40 + alt, self.f_peq, (220, 180, 90))
-        self.texto(T['cancelar'] if self.tem_botao_voltar() else T['cancelar_qualquer'],
-                   int(self.h * 0.88), self.f_peq, (130, 130, 130))
+            self.texto(aviso, y + alt + int(self.h * 0.01), self.f_peq, COR_AVISO, centro=False)
+        nome, sup = self._previa(capa)
+        px, pw = int(self.w * 0.66), int(self.w * 0.29)
+        py = y - int(self.h * 0.01)
+        ph = int(self.h * 0.52)
+        caixa = self.pg.Rect(px, py, pw, ph)
+        self.pg.draw.rect(self.tela, COR_CARTAO, caixa, border_radius=18)
+        self.pg.draw.rect(self.tela, COR_BORDA_CARTAO, caixa, 2, border_radius=18)
+        if sup is not None:
+            w, h = sup.get_size()
+            f = min((pw - 24) / w, (ph - 24 - self.f_peq.get_height()) / h)
+            novo = (max(1, round(w * f)), max(1, round(h * f)))
+            try:
+                sup = self.pg.transform.smoothscale(sup, novo)
+            except ValueError:          # 8-bit images: smoothscale needs 24/32 bits
+                sup = self.pg.transform.scale(sup, novo)
+            self.tela.blit(sup, (px + (pw - novo[0]) // 2, py + 12))
+            if nome:
+                s = self.f_peq.render(self._corta(nome, self.f_peq, pw - 24), True, COR_TEXTO_FRACO)
+                self.tela.blit(s, (px + (pw - s.get_width()) // 2, py + ph - s.get_height() - 12))
+        else:
+            self._icone('imagem', px + (pw - 48) // 2, py + (ph - 48) // 2, 48, COR_TEXTO_FRACO)
+        if self.tem_botao_voltar():
+            self._rodape([('B', T['rodape_parar'])])
+        else:
+            self.texto(T['cancelar_qualquer'], int(self.h * 0.88), self.f_peq, COR_TEXTO_FRACO)
         self.pg.display.flip()
 
 
@@ -1243,14 +1555,15 @@ def configuracoes(tela):
         escolha = tela.menu([T['idioma'], T['botao_voltar'], T['molduras'], T['voltar']],
                             [T['idioma_atual'].format(idioma=nome_idioma),
                              T['voltar_atual'].format(botao=descricao_voltar(tela)),
-                             T['molduras_atual'].format(estado=estado_moldura)])
+                             T['molduras_atual'].format(estado=estado_moldura)],
+                            icones=['idioma', 'botao_voltar', 'molduras', 'voltar'])
         if escolha == 3:
             return
         if escolha == 0:
             opcoes = [(nome + (' ✓' if codigo == IDIOMA_ATUAL else ''))
                       for codigo, nome in IDIOMAS]
             opcoes.append(T['voltar'])
-            sel = tela.menu(opcoes)
+            sel = tela.menu(opcoes, icones=[None] * len(IDIOMAS) + ['voltar'])
             if sel < len(IDIOMAS):
                 CONFIG['idioma'] = IDIOMAS[sel][0]
                 gravar_config(CONFIG)
@@ -1302,7 +1615,8 @@ def escolher_moldura(tela):
         nomes = [s for s, _ in sistemas]
         opcoes = [f"{s} ({n} {T['jogos_n']})" for s, n in sistemas]
         opcoes.append(T['voltar'])
-        sel = tela.menu(opcoes, [T['moldura_sistema']])
+        sel = tela.menu(opcoes, [T['moldura_sistema']],
+                        icones=[None] * len(nomes) + ['voltar'])
         if sel == len(opcoes) - 1:
             return
         sistema = nomes[sel]
@@ -1363,7 +1677,8 @@ def escolher_imagem(tela):
         nomes = [s for s, _ in sistemas]
         opcoes = [f"{s} ({n} {T['jogos_n']})" for s, n in sistemas]
         opcoes.append(T['voltar'])
-        sel = tela.menu(opcoes, [T['moldura_sistema']])
+        sel = tela.menu(opcoes, [T['moldura_sistema']],
+                        icones=[None] * len(nomes) + ['voltar'])
         if sel == len(opcoes) - 1:
             return
         sistema = nomes[sel]
@@ -1380,7 +1695,7 @@ def escolher_imagem(tela):
                 opcoes_j.append(nome)
             opcoes_j.append(T['voltar'])
             extra = f"{T['imagem_jogo']} ({len(jogos)} {T['jogos_n']})"
-            selj = tela.menu(opcoes_j, [extra])
+            selj = tela.menu(opcoes_j, [extra], icones=[None] * len(jogos) + ['voltar'])
             if selj == len(opcoes_j) - 1:
                 break
             jogo = jogos[selj]
@@ -1460,9 +1775,64 @@ def escolher_imagem(tela):
             tela.mensagem([T['imagem_aplicada'].format(jogo=jogo['nome'] or jogo['md5'])])
 
 
+def assistente(tela):
+    """First-run wizard: shows only when there is no chave.txt yet.
+    Three steps — welcome, test connection, done — in the new visual.
+    The key is never typed on the controller: step 1 explains where to
+    create it (accounts.iisu.network) and where to put the chave.txt
+    file, step 2 tests the connection. B skips the wizard anywhere;
+    the app keeps working without a key (downloads just report the
+    missing key, as before)."""
+    passo = 1
+    info = None
+    while True:
+        if passo == 1:
+            sel = tela.menu([T['ast_continuar'], T['ast_pular']],
+                            [T['ast_passo'].format(i=1), T['ast_bemvindo'],
+                             T['ast_oque'], T['ast_chave1'], T['ast_chave2']],
+                            icones=['sim', 'voltar'])
+            if sel == 0:
+                passo = 2
+            else:
+                return
+        elif passo == 2:
+            sel = tela.menu([T['ast_testar'], T['voltar'], T['ast_pular']],
+                            [T['ast_passo'].format(i=2), T['ast_chave1'],
+                             T['ast_chave2']],
+                            icones=['sim', 'voltar', 'voltar'])
+            if sel == 2:
+                return
+            if sel == 1:
+                passo = 1
+                continue
+            chave = ler_chave()
+            if not chave:
+                tela.mensagem([T['sem_chave'], ARQ_CHAVE])
+                continue
+            tela.progresso(T['conectando'], 0, 0)
+            try:
+                info = Api(chave).acesso()
+            except ErroChave:
+                tela.mensagem([T['chave_invalida']])
+                continue
+            except urllib.error.URLError:
+                tela.mensagem([T['sem_rede']])
+                continue
+            passo = 3
+        else:
+            linhas = [T['ast_pronto']]
+            if info:
+                linhas.append(T['plano'].format(tier=(info.get('tier') or {}).get('name', '?')))
+            tela.mensagem(linhas)
+            return
+
+
 def modo_tela(pg):
     tela = Tela(pg)
     estado = {'parar': False, 'aviso': ''}
+
+    if not ler_chave():
+        assistente(tela)
 
     def parar():
         if any(ev in ('voltar', 'sair') for ev in tela.eventos()):
@@ -1471,7 +1841,10 @@ def modo_tela(pg):
 
     while True:
         escolha = tela.menu([T['trocar'], T['simular'], T['desfazer'], T['escolher_sistemas'],
-                             T['escolher_moldura'], T['escolher_imagem'], T['config'], T['sair']])
+                             T['escolher_moldura'], T['escolher_imagem'], T['config'], T['sair']],
+                            icones=['trocar', 'simular', 'desfazer', 'sistemas',
+                                    'moldura', 'imagem', 'config', 'sair'],
+                            painel=True)
         if escolha == 7:
             break
         if escolha == 6:
@@ -1490,7 +1863,8 @@ def modo_tela(pg):
             tela.mensagem([T['desfeito'].format(n=desfazer())])
             continue
         simular = escolha == 1
-        if not simular and tela.menu([T['sim'], T['nao']], [T['confirma']]) != 0:
+        if not simular and tela.menu([T['sim'], T['nao']], [T['confirma']],
+                                     icones=['sim', 'voltar']) != 0:
             continue
         chave = ler_chave()
         if not chave:
@@ -1508,7 +1882,7 @@ def modo_tela(pg):
             plano = T['plano'].format(tier=(info.get('tier') or {}).get('name', '?'))
             tela.progresso(T['lendo'], 0, 0, plano)
             cont, linhas, parado = processar(
-                api, simular, lambda t, a, b: tela.progresso(t, a, b, estado['aviso'] or plano), parar)
+                api, simular, lambda t, a, b, capa=None: tela.progresso(t, a, b, estado['aviso'] or plano, capa=capa), parar)
         except ErroChave:
             tela.mensagem([T['chave_invalida']])
             continue
