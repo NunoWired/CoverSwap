@@ -10,10 +10,11 @@ Aplicativo para Batocera / Knulli que troca as capas dos seus jogos pelas capas 
   o `gamelist.xml` não é alterado.
 - Guarda as capas originais em `images/.originais-coverswap/` de cada sistema; a opção
   **Desfazer** coloca todas de volta.
-- Cola a moldura do sistema (platform_border do iiDB) por cima de cada capa; a
-  moldura é baixada uma vez por sistema e guardada em `molduras/`. A opção
-  **Molduras** em Configurações liga/desliga (padrão: ligado). Sistemas sem
-  moldura no iiDB ficam só com a capa.
+- Cola a moldura do sistema (platform_border do iiDB) por cima de cada capa e
+  recorta a capa no formato da moldura (os cantos quadrados não ficam para
+  fora da curva); a moldura é baixada uma vez por sistema e guardada em
+  `molduras/`. A opção **Molduras** em Configurações liga/desliga (padrão:
+  ligado). Sistemas sem moldura no iiDB ficam só com a capa.
 - Lembra o que já baixou (`cache.json`): rodar de novo só busca o que mudou.
 - Jogos que o iiDB não conhece, ou que ele não tem certeza de qual são, ficam com a capa
   atual e aparecem no `relatorio.txt`.
