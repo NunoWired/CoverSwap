@@ -9,9 +9,9 @@
 #   - copies CoverSwap.sh, gamelist.xml and images/ to /userdata/roms/ports
 #   - merges the CoverSwap game into roms/ports/gamelist.xml when one
 #     already exists (with a backup, never replacing the whole file)
-#   - asks for your iiDB API key, tests it, and saves it as chave.txt
+#   - asks for your iiDB API key, tests it, and saves it as key-iidb.txt
 #   - asks for your SteamGridDB API key (optional, second image
-#     source), tests it, and saves it as chave-steamgriddb.txt
+#     source), tests it, and saves it as key-steamgriddb.txt
 #
 # How to use:
 #   1. Get the CoverSwap files on the device, for example by copying the
@@ -45,6 +45,21 @@ backup() {
         cp "$1" "$1.bak"
         echo "Backup: $1 -> $1.bak"
     fi
+}
+
+
+# Move an old key file to its new name (one-time migration): when the
+# new file does not exist yet and the old one does, move it and say so.
+# Returns 0 when it moved a file, 1 otherwise.
+migrar_chave() {
+    _antiga="$1"
+    _nova="$2"
+    if [ ! -f "$_nova" ] && [ -f "$_antiga" ]; then
+        mv "$_antiga" "$_nova"
+        echo "Your existing key was moved from $_antiga to $_nova."
+        return 0
+    fi
+    return 1
 }
 
 
@@ -92,17 +107,22 @@ PYEOF
 }
 
 
-# Ask for the iiDB key, test it, and save it as chave.txt.
+# Ask for the iiDB key, test it, and save it as key-iidb.txt.
 # An empty answer skips this step; the key can be added later by hand.
+# A key saved under the old name (chave.txt) is kept and moved to the
+# new name, without asking again.
 configurar_chave() {
-    if [ -f "$APP_DIR/chave.txt" ]; then
+    if [ -f "$APP_DIR/key-iidb.txt" ]; then
         printf 'An iiDB key is already installed. Replace it? [y/N] '
         read -r _resp
         case "$_resp" in
             y|Y) echo "OK, let's set a new key." ;;
             *) echo "Keeping the existing key."; return 0 ;;
         esac
-        backup "$APP_DIR/chave.txt"
+        backup "$APP_DIR/key-iidb.txt"
+    elif migrar_chave "$APP_DIR/chave.txt" "$APP_DIR/key-iidb.txt"; then
+        echo "Keeping the existing key."
+        return 0
     fi
     echo ""
     echo "Your iiDB API key is needed to download covers."
@@ -116,7 +136,7 @@ configurar_chave() {
             _chave=$(printf '%s' "$_chave" | tr -d ' \t\r\n')
             if [ -z "$_chave" ]; then
                 echo "No key set. You can add it later by creating this file:"
-                echo "  $APP_DIR/chave.txt"
+                echo "  $APP_DIR/key-iidb.txt"
                 echo "with the key on a single line."
                 return 0
             fi
@@ -126,8 +146,8 @@ configurar_chave() {
         case "$_res" in
             OK)
                 echo "valid!"
-                printf '%s\n' "$_chave" > "$APP_DIR/chave.txt"
-                echo "Key saved to $APP_DIR/chave.txt"
+                printf '%s\n' "$_chave" > "$APP_DIR/key-iidb.txt"
+                echo "Key saved to $APP_DIR/key-iidb.txt"
                 return 0
                 ;;
             INVALID)
@@ -140,8 +160,8 @@ configurar_chave() {
                 ;;
             NOTESTED)
                 echo "could not test (no curl or python3). Saving the key untested."
-                printf '%s\n' "$_chave" > "$APP_DIR/chave.txt"
-                echo "Key saved to $APP_DIR/chave.txt"
+                printf '%s\n' "$_chave" > "$APP_DIR/key-iidb.txt"
+                echo "Key saved to $APP_DIR/key-iidb.txt"
                 return 0
                 ;;
             *)
@@ -190,18 +210,23 @@ PYEOF
 
 
 # Ask for the SteamGridDB key, test it, and save it as
-# chave-steamgriddb.txt. This key is optional: without it, the app
+# key-steamgriddb.txt. This key is optional: without it, the app
 # only uses iiDB. An empty answer skips this step; the key can be
 # added later by hand (or in the app's first-run assistant).
+# A key saved under the old name (chave-steamgriddb.txt) is kept and
+# moved to the new name, without asking again.
 configurar_chave_sgdb() {
-    if [ -f "$APP_DIR/chave-steamgriddb.txt" ]; then
+    if [ -f "$APP_DIR/key-steamgriddb.txt" ]; then
         printf 'A SteamGridDB key is already installed. Replace it? [y/N] '
         read -r _resp
         case "$_resp" in
             y|Y) echo "OK, let's set a new key." ;;
             *) echo "Keeping the existing key."; return 0 ;;
         esac
-        backup "$APP_DIR/chave-steamgriddb.txt"
+        backup "$APP_DIR/key-steamgriddb.txt"
+    elif migrar_chave "$APP_DIR/chave-steamgriddb.txt" "$APP_DIR/key-steamgriddb.txt"; then
+        echo "Keeping the existing key."
+        return 0
     fi
     echo ""
     echo "SteamGridDB is a second source of game images (optional)."
@@ -218,7 +243,7 @@ configurar_chave_sgdb() {
             if [ -z "$_chave" ]; then
                 echo "No SteamGridDB key set. The app will only use iiDB."
                 echo "You can add the key later by creating this file:"
-                echo "  $APP_DIR/chave-steamgriddb.txt"
+                echo "  $APP_DIR/key-steamgriddb.txt"
                 echo "with the key on a single line."
                 return 0
             fi
@@ -228,8 +253,8 @@ configurar_chave_sgdb() {
         case "$_res" in
             OK)
                 echo "valid!"
-                printf '%s\n' "$_chave" > "$APP_DIR/chave-steamgriddb.txt"
-                echo "Key saved to $APP_DIR/chave-steamgriddb.txt"
+                printf '%s\n' "$_chave" > "$APP_DIR/key-steamgriddb.txt"
+                echo "Key saved to $APP_DIR/key-steamgriddb.txt"
                 return 0
                 ;;
             INVALID)
@@ -242,8 +267,8 @@ configurar_chave_sgdb() {
                 ;;
             NOTESTED)
                 echo "could not test (no curl or python3). Saving the key untested."
-                printf '%s\n' "$_chave" > "$APP_DIR/chave-steamgriddb.txt"
-                echo "Key saved to $APP_DIR/chave-steamgriddb.txt"
+                printf '%s\n' "$_chave" > "$APP_DIR/key-steamgriddb.txt"
+                echo "Key saved to $APP_DIR/key-steamgriddb.txt"
                 return 0
                 ;;
             *)

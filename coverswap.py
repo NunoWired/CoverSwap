@@ -65,7 +65,7 @@ How it works
   - Screen: dark Apple-style — near-black background, big title with
     a green subtitle, rounded menu cards (the selected one in blue),
     simple icons, and the cover of the game being processed next to
-    the progress bar. On the first run (no chave.txt yet), a short
+    the progress bar. On the first run (no key-iidb.txt yet), a short
     wizard explains where to create the iiDB key and tests the
     connection; it never asks for the key on the controller.
 
@@ -74,7 +74,7 @@ Usage
   Over SSH:      python3 coverswap.py --texto [--simular | --desfazer]
   Testing:       CAPAS_ROMS=/path/to/roms python3 coverswap.py --texto --simular
 
-The key goes in chave.txt, next to this file (one line). It is only sent to
+The key goes in key-iidb.txt, next to this file (one line). It is only sent to
 the iiDB API, never to the image server, and never written anywhere else.
 
 iiDB terms (iisu.network/terms, section 8): API access with the user's own
@@ -99,7 +99,8 @@ import xml.etree.ElementTree as ET
 VERSAO = '1.2.0'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
-ARQ_CHAVE = os.path.join(PASTA, 'chave.txt')
+ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
+ARQ_CHAVE_ANTIGA = os.path.join(PASTA, 'chave.txt')  # old name: read once, then renamed
 ARQ_CACHE = os.path.join(PASTA, 'cache.json')
 ARQ_CONFIG = os.path.join(PASTA, 'config.json')
 ARQ_RELATORIO = os.path.join(PASTA, 'relatorio.txt')
@@ -161,13 +162,14 @@ ORDEM_TIPOS = ('boxart', 'iisu_boxart', 'logo', 'background', 'screenshot', 'ico
 PASTA_ICONES = os.path.join(PASTA, 'icones')
 
 # SteamGridDB (second image source, api v2): the key lives in
-# chave-steamgriddb.txt next to coverswap.py, like chave.txt. Only
+# key-steamgriddb.txt next to coverswap.py, like key-iidb.txt. Only
 # the types below exist there — screenshots and iiSU box arts are
 # iiDB-only. The grid size, style, file type and tag filters are in
 # Settings > SteamGridDB; sort and language are NOT options: the API
 # has no parameter for them and answers by score.
 SGDB_API = os.environ.get('CAPAS_SGDB_API', 'https://www.steamgriddb.com/api/v2')
-ARQ_CHAVE_SGDB = os.path.join(PASTA, 'chave-steamgriddb.txt')
+ARQ_CHAVE_SGDB = os.path.join(PASTA, 'key-steamgriddb.txt')
+ARQ_CHAVE_SGDB_ANTIGA = os.path.join(PASTA, 'chave-steamgriddb.txt')  # old name: read once, then renamed
 SGDB_TIPOS = {'boxart': 'grids', 'background': 'heroes', 'logo': 'logos', 'icon': 'icons'}
 SGDB_DIMENSOES = ('600x900', '512x512', '1024x1024')
 SGDB_ESTILOS = ('todos', 'alternate', 'blurred', 'material', 'no_logo', 'white_logo')
@@ -276,7 +278,7 @@ TRADUCOES = {
         'sgdb_untagged': 'Sem tag',
         'sgdb_untagged_atual': 'Sem tag: {estado}',
         'sgdb_sem_chave': 'SteamGridDB: sem chave — usando só o iiDB',
-        'sgdb_chave_invalida': 'A chave do SteamGridDB foi recusada. Confira o arquivo chave-steamgriddb.txt.',
+        'sgdb_chave_invalida': 'A chave do SteamGridDB foi recusada. Confira o arquivo key-steamgriddb.txt.',
         'sgdb_limite': 'Limite do SteamGridDB: seguindo só com o que já foi baixado.',
         'sgdb_limite_espera': 'Limite do SteamGridDB: aguardando {s} s...',
         'ligado': 'Ligado',
@@ -310,7 +312,7 @@ TRADUCOES = {
         'idioma_atual': 'Idioma atual: {idioma}',
         'sair': 'Sair',
         'sem_chave': 'Chave do iiDB não encontrada. Coloque sua chave no arquivo:',
-        'chave_invalida': 'A chave do iiDB foi recusada. Confira o arquivo chave.txt.',
+        'chave_invalida': 'A chave do iiDB foi recusada. Confira o arquivo key-iidb.txt.',
         'conectando': 'Conectando ao iiDB...',
         'sem_rede': 'Sem conexão com o iiDB. Confira o Wi-Fi.',
         'plano': 'Conta iiDB: plano {tier}',
@@ -361,9 +363,9 @@ TRADUCOES = {
         'ast_bemvindo': 'Bem-vindo ao CoverSwap!',
         'ast_oque': 'O CoverSwap troca as capas dos seus jogos pelas capas do iiDB.',
         'ast_chave1': 'Crie sua chave em accounts.iisu.network',
-        'ast_chave2': 'Depois, coloque a chave no arquivo chave.txt, na pasta system/coverswap/',
+        'ast_chave2': 'Depois, coloque a chave no arquivo key-iidb.txt, na pasta system/coverswap/',
         'ast_chave3': 'A chave do SteamGridDB é opcional (segunda fonte de imagens)',
-        'ast_chave4': 'Crie em steamgriddb.com e coloque no arquivo chave-steamgriddb.txt',
+        'ast_chave4': 'Crie em steamgriddb.com e coloque no arquivo key-steamgriddb.txt',
         'ast_continuar': 'Continuar',
         'ast_pular': 'Pular',
         'ast_testar': 'Testar conexão',
@@ -441,7 +443,7 @@ TRADUCOES = {
         'sgdb_untagged': 'Untagged',
         'sgdb_untagged_atual': 'Untagged: {estado}',
         'sgdb_sem_chave': 'SteamGridDB: no key — using iiDB only',
-        'sgdb_chave_invalida': 'The SteamGridDB key was rejected. Check the chave-steamgriddb.txt file.',
+        'sgdb_chave_invalida': 'The SteamGridDB key was rejected. Check the key-steamgriddb.txt file.',
         'sgdb_limite': 'SteamGridDB limit reached: continuing with what was already downloaded.',
         'sgdb_limite_espera': 'SteamGridDB limit: waiting {s} s...',
         'ligado': 'On',
@@ -475,7 +477,7 @@ TRADUCOES = {
         'idioma_atual': 'Current language: {idioma}',
         'sair': 'Exit',
         'sem_chave': 'iiDB key not found. Put your key in the file:',
-        'chave_invalida': 'The iiDB key was rejected. Check the chave.txt file.',
+        'chave_invalida': 'The iiDB key was rejected. Check the key-iidb.txt file.',
         'conectando': 'Connecting to iiDB...',
         'sem_rede': 'No connection to iiDB. Check the Wi-Fi.',
         'plano': 'iiDB account: {tier} plan',
@@ -526,9 +528,9 @@ TRADUCOES = {
         'ast_bemvindo': 'Welcome to CoverSwap!',
         'ast_oque': 'CoverSwap swaps your game covers for the iiDB ones.',
         'ast_chave1': 'Create your key at accounts.iisu.network',
-        'ast_chave2': 'Then put the key in the chave.txt file, in the system/coverswap/ folder',
+        'ast_chave2': 'Then put the key in the key-iidb.txt file, in the system/coverswap/ folder',
         'ast_chave3': 'The SteamGridDB key is optional (a second image source)',
-        'ast_chave4': 'Create one at steamgriddb.com and put it in the chave-steamgriddb.txt file',
+        'ast_chave4': 'Create one at steamgriddb.com and put it in the key-steamgriddb.txt file',
         'ast_continuar': 'Continue',
         'ast_pular': 'Skip',
         'ast_testar': 'Test connection',
@@ -676,7 +678,7 @@ class Api:
 # ---------------------------------------------------------------- SteamGridDB
 # Second image source (api v2, https://www.steamgriddb.com/api/v2):
 # the user needs their own free key (account preferences page) in
-# chave-steamgriddb.txt, next to coverswap.py. Search is by name
+# key-steamgriddb.txt, next to coverswap.py. Search is by name
 # only (no md5), so the exact name is preferred and the game id is
 # cached in cache.json (sgdb_id) for the search to happen once.
 # Mapping: grids -> covers, heroes -> backgrounds, logos -> marquee,
@@ -696,12 +698,33 @@ class ErroLimiteSgdb(Exception):
     pass
 
 
-def ler_chave_sgdb():
+def _migrar_chave(antiga, nova):
+    """One-time rename of an old key file to its new name: when the
+    new file does not exist yet and the old one does, move it. Any
+    failure is ignored — the old file is still read as a fallback."""
     try:
-        with open(ARQ_CHAVE_SGDB, encoding='utf-8') as f:
-            return f.read().strip()
+        if not os.path.exists(nova) and os.path.exists(antiga):
+            os.rename(antiga, nova)
     except OSError:
-        return ''
+        pass
+
+
+def _ler_arquivo_chave(nova, antiga):
+    """Reads a key file: the new name first, the old name as a
+    fallback (migrating it to the new name when possible). Returns
+    '' when neither file exists."""
+    _migrar_chave(antiga, nova)
+    for caminho in (nova, antiga):
+        try:
+            with open(caminho, encoding='utf-8') as f:
+                return f.read().strip()
+        except OSError:
+            continue
+    return ''
+
+
+def ler_chave_sgdb():
+    return _ler_arquivo_chave(ARQ_CHAVE_SGDB, ARQ_CHAVE_SGDB_ANTIGA)
 
 
 def sgdb_cfg():
@@ -772,7 +795,7 @@ def _preservar_sgdb(cache, chave, novo):
 class Sgdb:
     """SteamGridDB (api v2): search by name, then images by game id.
     Auth is a Bearer token (the user's own key, in
-    chave-steamgriddb.txt). Only static art is ever requested and
+    key-steamgriddb.txt). Only static art is ever requested and
     epilepsy is always excluded, like GIFs."""
 
     def __init__(self, chave, avisar=None):
@@ -1784,18 +1807,14 @@ def escrever_relatorio(cont, linhas, simular, tipo=None):
 
 
 def ler_chave():
-    try:
-        with open(ARQ_CHAVE, encoding='utf-8') as f:
-            return f.read().strip()
-    except OSError:
-        return ''
+    return _ler_arquivo_chave(ARQ_CHAVE, ARQ_CHAVE_ANTIGA)
 
 
 # ---------------------------------------------------------------- update (GitHub releases)
 # Numbered versions (vX.Y.Z): the app checks the latest release on
 # GitHub, and when there is a newer one it downloads the release
 # tarball, replaces coverswap.py and the CoverSwap files in ports/
-# (never gamelist.xml, chave.txt, config.json, cache.json, molduras/
+# (never gamelist.xml, key-iidb.txt, config.json, cache.json, molduras/
 # or the originals) and restarts itself. Cutting a release is in the
 # README.
 # The version is checked on the normal GitHub web page
@@ -1888,7 +1907,7 @@ def aplicar_atualizacao(dados, tag):
     """Replaces coverswap.py and the CoverSwap files in ports/ with the
     ones from the release tarball (bytes), and puts the app's own
     images next to coverswap.py too. Returns the new version string.
-    Never touches gamelist.xml, chave.txt, config.json, cache.json,
+    Never touches gamelist.xml, key-iidb.txt, config.json, cache.json,
     molduras/ or the originals. The tarball's own VERSAO must match
     the release tag; anything else raises ValueError."""
     nova = analisar_versao(tag)
@@ -3095,10 +3114,10 @@ def escolher_imagem(tela):
 
 
 def assistente(tela):
-    """First-run wizard: shows only when there is no chave.txt yet.
+    """First-run wizard: shows only when there is no key-iidb.txt yet.
     Three steps — welcome, test connection, done — in the new visual.
     The key is never typed on the controller: step 1 explains where to
-    create it (accounts.iisu.network) and where to put the chave.txt
+    create it (accounts.iisu.network) and where to put the key-iidb.txt
     file, step 2 tests the connection. B skips the wizard anywhere;
     the app keeps working without a key (downloads just report the
     missing key, as before)."""

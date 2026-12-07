@@ -90,8 +90,8 @@ Details:
    (If the folder is somewhere else, pass the path: `sh instalar.sh /path/to/CoverSwap`.)
 4. The installer copies the files to the right places (backing up anything that already
    exists as `*.bak`), asks for your iiDB key, tests the key on the spot and
-   creates `chave.txt`, then asks for your SteamGridDB key (optional — Enter
-   skips it), tests it on the spot and creates `chave-steamgriddb.txt`. If a
+   creates `key-iidb.txt`, then asks for your SteamGridDB key (optional — Enter
+   skips it), tests it on the spot and creates `key-steamgriddb.txt`. If a
    `roms/ports/gamelist.xml` already exists, it merges the
    CoverSwap block into it without deleting the rest.
 5. On the device: **Start > Game Settings > Update Gamelists**, so the
@@ -113,9 +113,9 @@ Details:
      `ports/images/CoverSwap-thumb-quadrado.png` and `ports/images/CoverSwap-marquee.png`)
      to `system/coverswap/` (they are the originals used by the **CoverSwap image**
      option in Settings).
-3. In `system/coverswap/`, create the file `chave.txt` with your key, on one line
-   (see `chave.txt.exemplo`). For the second source, create
-   `chave-steamgriddb.txt` the same way with your free SteamGridDB key
+3. In `system/coverswap/`, create the file `key-iidb.txt` with your key, on one line
+   (see `key-iidb.txt.exemplo`). For the second source, create
+   `key-steamgriddb.txt` the same way with your free SteamGridDB key
    (optional — without it, the app only uses iiDB).
 4. On the device: **Start > Game Settings > Update Gamelists**, so the
    item shows up in **Ports**, with cover and logo. (EmulationStation may overwrite
@@ -157,7 +157,7 @@ Usage
   the source of each image (iiDB / SteamGridDB). The same rule applies:
   only files that already exist are replaced, `gamelist.xml` is never
   edited. The SteamGridDB key is free (create one on the site, account
-  preferences page) and goes in `chave-steamgriddb.txt` next to
+  preferences page) and goes in `key-steamgriddb.txt` next to
   `coverswap.py` — the installer asks for it (optional) and tests it, and
   the first-run assistant mentions it. **Settings > SteamGridDB** has the
   filters, all with safe defaults: cover size (600x900 rectangular, or
@@ -205,7 +205,7 @@ Usage
   files in `roms/ports/` (`CoverSwap.sh`, `images/`), and also delivers
   the app images to `system/coverswap/` (`CoverSwap-thumb.png`,
   `CoverSwap-thumb-quadrado.png` and `CoverSwap-marquee.png`), and restarts the
-  app by itself. It never touches `gamelist.xml`, `chave.txt`,
+  app by itself. It never touches `gamelist.xml`, `key-iidb.txt`,
   `config.json`, `cache.json`, `molduras/` or the original covers. Without
   internet, it says it couldn't check. In text mode (via SSH) there is no
   update option: it only exists in the app with a screen.
@@ -242,8 +242,8 @@ Files in `system/coverswap/`
 -------------------------------
 | File            | What it is                                                   |
 |-----------------|--------------------------------------------------------------|
-| `chave.txt`     | Your iiDB key. Don't share it.                               |
-| `chave-steamgriddb.txt` | Your SteamGridDB key (optional second source). Don't share it. |
+| `key-iidb.txt`  | Your iiDB key. Don't share it.                               |
+| `key-steamgriddb.txt` | Your SteamGridDB key (optional second source). Don't share it. |
 | `coverswap.py.bak` | Backup of the previous version, made by the in-app update. |
 | `CoverSwap-thumb.png` | Rectangular cover (600x800) of the app, original kept here. |
 | `CoverSwap-thumb-quadrado.png` | Square cover (800x800) of the app, original kept here. |
@@ -255,6 +255,9 @@ Files in `system/coverswap/`
 | `relatorio.txt` | Result of the last run, game by game.                        |
 | `saida.log`     | Error messages, if the app closes by itself.                 |
 | `install.log`   | Log of the last installation via the Ports menu (what was done and errors). |
+
+If you still have the old key files (`chave.txt` or `chave-steamgriddb.txt`), the app
+moves them to the new names by itself the next time it runs — nothing to do.
 
 
 About iiDB
