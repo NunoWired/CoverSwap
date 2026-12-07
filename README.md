@@ -40,6 +40,8 @@ Uso
 - **Trocar todas as capas**: troca as capas de todos os sistemas.
 - **Simular**: mostra no `relatorio.txt` o que seria trocado, sem trocar nada.
 - **Desfazer**: volta todas as capas originais.
+- **Configurações**: idioma do aplicativo (**Idioma / Language**: Português ou English),
+  salvo em `config.json` e lembrado na próxima vez que abrir.
 
 Durante a troca, o botão de voltar (B) para o processo (o que já foi trocado continua trocado). O botão é o configurado como voltar no seu controle — se você configurou o A como voltar, é o A que para.
 No fim, reinicie o EmulationStation (**Start > Sair > Reiniciar EmulationStation**): ele
@@ -58,6 +60,7 @@ Arquivos em `system/coverswap/`
 |-----------------|------------------------------------------------------------|
 | `chave.txt`     | Sua chave do iiDB. Não compartilhe.                        |
 | `cache.json`    | O que já foi baixado (apagado pelo Desfazer).              |
+| `config.json`   | Idioma escolhido em Configurações (e outras configurações).|
 | `relatorio.txt` | Resultado da última execução, jogo a jogo.                 |
 | `saida.log`     | Mensagens de erro, se o aplicativo fechar sozinho.         |
 
