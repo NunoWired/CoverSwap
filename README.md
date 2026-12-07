@@ -176,10 +176,12 @@ Usage
   iiDB has for it, one at a time; with no choice, the recommended frame
   applies — after choosing, run **Download images > Covers** to apply it) and
   **Choose game image** (for a system, shows its games; for a game, shows the
-  covers iiDB has for it, one at a time — the image is applied on the spot,
-  with the system's frame on top when frames are on, and saved in `cache.json`;
-  **Download images > Covers** then uses the chosen image). The frame and game
-  image picks apply only to the covers (`boxart`).
+  covers the configured sources have for it, one at a time — iiDB first, then
+  SteamGridDB when iiDB has nothing for it (or in the order you picked in
+  Settings > Primary/Secondary source) — each one with its source; the image
+  is applied on the spot, with the system's frame on top when frames are on,
+  and saved in `cache.json`; **Download images > Covers** then uses the chosen
+  image). The frame and game image picks apply only to the covers (`boxart`).
 - **Simulate (preview only, no changes)**: shows in `relatorio.txt` what would be swapped, without swapping anything (covers only).
 - **Undo (restore the originals)**: puts all the original files back (covers, logos, backgrounds and screenshots; never the icons).
 - **Settings**: the app language (**Idioma / Language**: English or Português,
