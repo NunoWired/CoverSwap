@@ -45,7 +45,9 @@ Sem SSH e sem terminal, como o PortMaster:
    `system/coverswap/install.log`.
 5. Depois de instalar com sucesso, o instalador se apaga sozinho: o item
    **Install CoverSwap** some do menu **Ports** depois de atualizar as listas de
-   jogos. Para atualizar o CoverSwap depois, copie o arquivo de novo e rode outra vez.
+   jogos. Para atualizar o CoverSwap depois, use a opção **Atualizar CoverSwap**
+   dentro do aplicativo (veja em Uso) — o instalador só é preciso de novo se
+   você apagar o aplicativo ou quiser reinstalar do zero.
 6. Depois abra **Ports > CoverSwap**. Na primeira vez, o assistente do aplicativo
    pede a sua chave do iiDB e testa a conexão — a chave não é pedida na instalação.
 
@@ -124,6 +126,33 @@ Uso
   padrão English), o **Botão de voltar** (aperte o botão que volta em tudo: menus,
   telas de mensagem, e para o download) e as **Molduras** (Ligado/Desligado),
   salvos em `config.json` e lembrados na próxima vez que abrir.
+- **Atualizar CoverSwap**: verifica no GitHub se há uma versão mais nova (versões
+  numeradas, vX.Y.Z — a versão atual aparece no menu principal, embaixo do
+  título). Se houver, mostra a versão nova e as novidades, e pergunta se quer
+  atualizar (A atualiza, B cancela). A atualização baixa a release, substitui
+  o `coverswap.py` (guardando o anterior em `coverswap.py.bak`) e os arquivos
+  do aplicativo em `roms/ports/` (`CoverSwap.sh`, `images/`), e reinicia o
+  aplicativo sozinho. Ela nunca toca no `gamelist.xml`, no `chave.txt`, no
+  `config.json`, no `cache.json`, nas `molduras/` nem nas capas originais. Sem
+  internet, avisa que não conseguiu verificar. No modo texto (via SSH) não há
+  opção de atualização: ela só existe no aplicativo com tela.
+
+Nova versão (como cortar uma release)
+-------------------------------------
+O aplicativo só reconhece versões numeradas, publicadas como releases no GitHub.
+Para cortar uma versão nova (por exemplo, a 1.1.0):
+
+1. Mude a constante `VERSAO` no `coverswap.py` para `'1.1.0'` e mescle o PR
+   que traz a mudança.
+2. No GitHub, em **Releases > Draft a new release**, crie a tag `v1.1.0`
+   (na branch `main`) e escreva nas notas o que mudou, em português simples
+   (as primeiras linhas aparecem no aplicativo, na tela de confirmação).
+3. Publique a release. Pronto: quem abrir **Atualizar CoverSwap** vai ver a
+   versão nova.
+
+A primeira versão é a **1.0.0** (o aplicativo já está estável e o repositório
+é público). Enquanto não houver nenhuma release publicada, a opção
+**Atualizar CoverSwap** avisa que não conseguiu verificar — é normal.
 
 Durante a troca, o botão de voltar (B) para o processo (o que já foi trocado continua trocado). O aplicativo descobre esse botão no arquivo `es_input.cfg` do EmulationStation; em aparelhos que não têm esse arquivo (como o Trimui Smart Pro com Knulli), defina o botão em **Configurações > Botão de voltar**. Sem botão definido, qualquer botão para o processo.
 No fim, reinicie o EmulationStation (**Start > Sair > Reiniciar EmulationStation**): ele
@@ -141,6 +170,7 @@ Arquivos em `system/coverswap/`
 | Arquivo         | O que é                                                    |
 |-----------------|------------------------------------------------------------|
 | `chave.txt`     | Sua chave do iiDB. Não compartilhe.                        |
+| `coverswap.py.bak` | Backup da versão anterior, feito pela atualização dentro do aplicativo. |
 | `cache.json`    | O que já foi baixado e as imagens escolhidas por jogo (apagado pelo Desfazer). |
 | `config.json`   | Idioma, botão de voltar, molduras e sistemas/molduras escolhidos. |
 | `molduras/`     | Molduras baixadas, uma por sistema (cache).              |
