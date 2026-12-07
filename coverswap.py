@@ -47,6 +47,8 @@ ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'chave.txt')
 ARQ_CACHE = os.path.join(PASTA, 'cache.json')
 ARQ_RELATORIO = os.path.join(PASTA, 'relatorio.txt')
+ARQ_ES_INPUT = os.environ.get('CAPAS_ES_INPUT',
+                              '/userdata/system/configs/emulationstation/es_input.cfg')
 API = os.environ.get('CAPAS_API', 'https://iidb-api.iisu.network/api/v1')
 AGENTE = f'CoverSwap/{VERSAO}'
 LOTE = 25                 # most lookups per batch (API limit)
@@ -79,7 +81,8 @@ T = {
     'resumo2': 'Não encontrados: {nao_achados}   Incertos: {incertos}   Erros: {erros}',
     'relatorio': 'Detalhes em relatorio.txt. Reinicie o EmulationStation para ver as capas novas.',
     'desfeito': 'Capas originais de volta: {n}',
-    'cancelar': 'Aperte qualquer botão para parar',
+    'cancelar': 'Aperte B para parar',
+    'cancelar_qualquer': 'Aperte qualquer botão para parar',
     'cancelado': 'Parado. O que já foi trocado continua trocado.',
     'aguarde_limite': 'Limite de pedidos do iiDB: aguardando {s} s...',
     'botao': 'Aperte qualquer botão para voltar',
@@ -397,16 +400,42 @@ def modo_texto(args):
     print(ARQ_RELATORIO)
 
 
+def ler_botoes_voltar(caminho=None):
+    """Joystick button numbers configured as 'back' in es_input.cfg.
+
+    EmulationStation stores each controller there; the action that goes back
+    is always called "b", but the physical button behind it is whatever the
+    person configured (B on one controller, A on another). pygame reports
+    the same button number (both use SDL), so the numbers read here are the
+    ones to watch for. Returns a set, possibly empty: missing or unreadable
+    file means the back button is unknown and any button cancels."""
+    botoes = set()
+    try:
+        raiz = ET.parse(caminho or ARQ_ES_INPUT).getroot()
+    except (OSError, ET.ParseError):
+        return botoes
+    for inp in raiz.iter('input'):
+        if inp.get('name') == 'b' and inp.get('type') == 'button':
+            try:
+                botoes.add(int(inp.get('id')))
+            except (TypeError, ValueError):
+                continue
+    return botoes
+
+
 # ---------------------------------------------------------------- screen mode (pygame)
 class Tela:
     """Full screen, any controller. D-pad / stick up and down move, any button
-    confirms (button numbers differ between devices, so none is special)."""
+    confirms. The back button (action "b" in es_input.cfg) cancels a download;
+    its number is read from that file, so it works no matter which physical
+    button each person configured as back."""
 
     def __init__(self, pg):
         self.pg = pg
         pg.init()
         pg.joystick.init()
         self.controles = [pg.joystick.Joystick(i) for i in range(pg.joystick.get_count())]
+        self.botoes_voltar = ler_botoes_voltar()
         info = pg.display.Info()
         tam = (info.current_w, info.current_h) if info.current_w > 0 else (1280, 720)
         janela = os.environ.get('CAPAS_JANELA')
@@ -419,7 +448,9 @@ class Tela:
         self.eixo_livre = True
 
     def eventos(self):
-        """'cima', 'baixo', 'ok' or None, for each event waiting."""
+        """'cima', 'baixo', 'ok', 'voltar' or 'sair', for each event waiting.
+        'voltar' is the back button (action "b" in es_input.cfg); every other
+        controller button is 'ok'."""
         pg = self.pg
         saida = []
         for e in pg.event.get():
@@ -428,7 +459,7 @@ class Tela:
             elif e.type == pg.KEYDOWN:
                 saida.append({pg.K_UP: 'cima', pg.K_DOWN: 'baixo', pg.K_ESCAPE: 'sair'}.get(e.key, 'ok'))
             elif e.type == pg.JOYBUTTONDOWN:
-                saida.append('ok')
+                saida.append('voltar' if e.button in self.botoes_voltar else 'ok')
             elif e.type == pg.JOYHATMOTION and e.value[1]:
                 saida.append('cima' if e.value[1] > 0 else 'baixo')
             elif e.type == pg.JOYAXISMOTION and e.axis in (1, 3):
@@ -476,7 +507,7 @@ class Tela:
                     sel = (sel - 1) % len(opcoes)
                 elif ev == 'baixo':
                     sel = (sel + 1) % len(opcoes)
-                elif ev == 'ok':
+                elif ev in ('ok', 'voltar'):
                     return sel
                 elif ev == 'sair':
                     return len(opcoes) - 1
@@ -490,7 +521,7 @@ class Tela:
                 y = self.texto(t, y, self.f_peq if len(t) > 60 else self.f)
             self.texto(T['botao'], int(self.h * 0.88), self.f_peq, (130, 130, 130))
             self.pg.display.flip()
-            if any(ev in ('ok', 'sair') for ev in self.eventos()):
+            if any(ev in ('ok', 'voltar', 'sair') for ev in self.eventos()):
                 return
             self.pg.time.wait(30)
 
@@ -504,7 +535,8 @@ class Tela:
                               (x0, y + 20, max(alt, larg * feitos // total), alt), border_radius=alt // 2)
         if aviso:
             self.texto(aviso, y + 40 + alt, self.f_peq, (220, 180, 90))
-        self.texto(T['cancelar'], int(self.h * 0.88), self.f_peq, (130, 130, 130))
+        self.texto(T['cancelar'] if self.botoes_voltar else T['cancelar_qualquer'],
+                   int(self.h * 0.88), self.f_peq, (130, 130, 130))
         self.pg.display.flip()
 
 
@@ -513,7 +545,7 @@ def modo_tela(pg):
     estado = {'parar': False, 'aviso': ''}
 
     def parar():
-        if any(ev in ('ok', 'sair') for ev in tela.eventos()):
+        if any(ev in ('voltar', 'sair') for ev in tela.eventos()):
             estado['parar'] = True
         return estado['parar']
 
@@ -550,6 +582,8 @@ def modo_tela(pg):
         except urllib.error.URLError:
             tela.mensagem([T['sem_rede']])
             continue
+        if not tela.botoes_voltar:
+            linhas.append('AVISO   Sem botão "b" em es_input.cfg: qualquer botão cancela o download.')
         escrever_relatorio(cont, linhas, simular)
         topo = T['cancelado'] if parado else (T['fim_sim'] if simular else T['fim'])
         tela.mensagem([topo, T['resumo'].format(**cont), T['resumo2'].format(**cont), T['relatorio']])
