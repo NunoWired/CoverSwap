@@ -34,6 +34,11 @@ How it works
     of them when nothing is saved). Main menu > Escolher moldura
     shows the iiDB frames of a system, to pick one per system (also
     saved in config.json); without a pick, the recommended frame is used.
+  - Choosing a cover: main menu > Escolher imagem do jogo picks a
+    system, then a game, and shows the game's iiDB cover options, to
+    pick one. The pick is applied at once (frame on top when frames
+    are on) and saved in cache.json, by game; batch runs use the pick,
+    and fall back to the recommended cover if it is gone.
   - Games iiDB is not sure about ("needs_choice") or does not know
     ("not_found") are left alone and listed in relatorio.txt.
 
@@ -125,6 +130,14 @@ TRADUCOES = {
         'moldura_n_de': 'Moldura {i} de {n}',
         'moldura_atual': '(atual)',
         'moldura_ajuda': 'Esquerda/direita: trocar | A: confirmar | B: cancelar',
+        'escolher_imagem': 'Escolher imagem do jogo',
+        'imagem_jogo': 'Para qual jogo?',
+        'imagem_n_de': 'Imagem {i} de {n}',
+        'imagem_sem': 'Nenhuma imagem no iiDB para este jogo.',
+        'imagem_incerto': 'O iiDB não tem certeza de qual é este jogo.',
+        'imagem_erro': 'Não foi possível carregar as imagens. Confira o Wi-Fi.',
+        'imagem_aplicada': 'Imagem aplicada a {jogo}.',
+        'imagem_escolhida_falta': 'a imagem escolhida não está mais no iiDB; usando a recomendada',
         'idioma_atual': 'Idioma atual: {idioma}',
         'sair': 'Sair',
         'sem_chave': 'Chave do iiDB não encontrada. Coloque sua chave no arquivo:',
@@ -203,6 +216,14 @@ TRADUCOES = {
         'moldura_n_de': 'Frame {i} of {n}',
         'moldura_atual': '(current)',
         'moldura_ajuda': 'Left/right: change | A: confirm | B: cancel',
+        'escolher_imagem': 'Choose game image',
+        'imagem_jogo': 'For which game?',
+        'imagem_n_de': 'Image {i} of {n}',
+        'imagem_sem': 'No image on iiDB for this game.',
+        'imagem_incerto': 'iiDB is not sure which game this is.',
+        'imagem_erro': 'Could not load the images. Check the Wi-Fi.',
+        'imagem_aplicada': 'Image applied to {jogo}.',
+        'imagem_escolhida_falta': 'the chosen image is no longer on iiDB; using the recommended one',
         'idioma_atual': 'Current language: {idioma}',
         'sair': 'Exit',
         'sem_chave': 'iiDB key not found. Put your key in the file:',
@@ -374,8 +395,8 @@ def ler_jogos():
     return jogos
 
 
-def pedido_para(sistema, jogo):
-    p = {'artwork': 'recommended', 'slots': ['boxart'], 'candidates_per_slot': 1,
+def pedido_para(sistema, jogo, candidatos=1):
+    p = {'artwork': 'recommended', 'slots': ['boxart'], 'candidates_per_slot': candidatos,
          'preferred_console': sistema, 'preferred_artwork_console': sistema}
     if len(jogo['md5']) == 32:
         p['identity'] = {'kind': 'md5', 'value': jogo['md5']}
@@ -667,8 +688,13 @@ def processar(api, simular, progresso, parar):
             return cont, linhas, True
         lote = pendentes[i:i + LOTE]
         progresso(T['sistema'].format(sis=lote[0][1], i=feitos + 1, n=total), feitos, total)
+        pedidos = []
+        for _, s, j in lote:
+            chave_pedido = f"{s}/{j['md5'] or j['nome']}"
+            n_cand = 6 if cache.get(chave_pedido, {}).get('imagem') else 1
+            pedidos.append(pedido_para(s, j, candidatos=n_cand))
         try:
-            resultados = api.resolver([pedido_para(s, j) for _, s, j in lote])
+            resultados = api.resolver(pedidos)
         except ErroChave:
             raise
         except Exception as e:  # noqa: BLE001 - network/server: report and go on
@@ -683,7 +709,10 @@ def processar(api, simular, progresso, parar):
             status = (res.get('match') or {}).get('status', res.get('status'))
             if status == 'not_found':
                 cont['nao_achados'] += 1
-                cache[chave] = {'status': 'not_found', 'quando': agora}
+                novo = {'status': 'not_found', 'quando': agora}
+                if cache.get(chave, {}).get('imagem'):
+                    novo['imagem'] = cache[chave]['imagem']
+                cache[chave] = novo
                 linhas.append(f"{T['rel_nao_achado']}  {sistema}  {jogo['nome']}")
                 continue
             if status == 'needs_choice':
@@ -700,6 +729,17 @@ def processar(api, simular, progresso, parar):
                 linhas.append(f"{T['rel_sem_capa']}  {sistema}  {jogo['nome']}")
                 continue
             arte = capas[0]
+            escolha = cache.get(chave, {}).get('imagem')
+            if escolha:
+                # The game has a picked cover (main menu > Escolher imagem
+                # do jogo): use it when it is still among the candidates.
+                for c in capas:
+                    if f"{c.get('id')}:{c.get('revision')}" == escolha:
+                        arte = c
+                        break
+                else:
+                    linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: "
+                                   f"{T['imagem_escolhida_falta']}")
             marca = f"{arte['id']}:{arte['revision']}"
             com_moldura = sistema in aplicadas
             marca_moldura = marcas_moldura.get(sistema) if com_moldura else None
@@ -717,7 +757,10 @@ def processar(api, simular, progresso, parar):
                 guardar_original(jogo['capa'])
                 gravar_capa(dados, jogo['capa'], arte['url'], superficies.get(sistema))
                 cont['trocadas'] += 1
-                cache[chave] = {'status': 'matched', 'arte': marca, 'moldura': marca_moldura}
+                novo = {'status': 'matched', 'arte': marca, 'moldura': marca_moldura}
+                if cache.get(chave, {}).get('imagem'):
+                    novo['imagem'] = cache[chave]['imagem']
+                cache[chave] = novo
                 linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}"
                              f"{T['com_moldura'] if com_moldura else ''}")
             except Exception as e:  # noqa: BLE001
@@ -945,21 +988,56 @@ class Tela:
             y = self.texto(T['sub'], y, self.f_peq, (160, 160, 160))
         return y + int(self.h * 0.04)
 
+    def _corta(self, t):
+        """Cuts a long option to the screen width, with '...' at the end."""
+        limite = int(self.w * 0.92)
+        if self.f.size(t)[0] <= limite:
+            return t
+        while t and self.f.size(t + '...')[0] > limite:
+            t = t[:-1]
+        return t + '...'
+
+    def _seta(self, x, y, cima=True):
+        """Small scroll arrow (no text needed) at the top/bottom edge."""
+        a = int(self.h * 0.015)
+        if cima:
+            pontos = [(x - a, y + a), (x + a, y + a), (x, y)]
+        else:
+            pontos = [(x - a, y), (x + a, y), (x, y + a)]
+        self.pg.draw.polygon(self.tela, (160, 160, 160), pontos)
+
     def menu(self, opcoes, linhas_extra=()):
+        """Up/down moves, A selects, B/Esc picks the last option. Long
+        lists scroll: only the rows that fit on screen are drawn, with
+        arrows at the top/bottom when there is more to see, and long
+        names are cut to fit the screen width."""
         sel = 0
+        inicio = 0
         relogio = self.pg.time.Clock()
         while True:
-            y = self.fundo()
+            y0 = self.fundo()
             for t in linhas_extra:
-                y = self.texto(t, y, self.f_peq, (200, 200, 120))
-            y += int(self.h * 0.02)
-            for i, t in enumerate(opcoes):
+                y0 = self.texto(t, y0, self.f_peq, (200, 200, 120))
+            y0 += int(self.h * 0.02)
+            passo = self.f.get_height() + int(self.h * 0.015) + int(self.h * 0.01)
+            max_vis = max(1, (self.h - y0 - int(self.h * 0.05)) // passo)
+            if sel < inicio:
+                inicio = sel
+            elif sel >= inicio + max_vis:
+                inicio = sel - max_vis + 1
+            for k, i in enumerate(range(inicio, min(len(opcoes), inicio + max_vis))):
+                t = self._corta(opcoes[i])
+                y = y0 + k * passo
                 if i == sel:
                     s = self.f.render(t, True, (255, 255, 255))
                     caixa = self.pg.Rect(0, 0, s.get_width() + 40, s.get_height() + 16)
                     caixa.center = (self.w // 2, y + s.get_height() // 2)
                     self.pg.draw.rect(self.tela, (29, 79, 160), caixa, border_radius=12)
-                y = self.texto(t, y, cor=(255, 255, 255) if i == sel else (150, 150, 150)) + int(self.h * 0.01)
+                self.texto(t, y, cor=(255, 255, 255) if i == sel else (150, 150, 150))
+            if inicio > 0:
+                self._seta(self.w // 2, int(self.h * 0.02), cima=True)
+            if inicio + max_vis < len(opcoes):
+                self._seta(self.w // 2, self.h - int(self.h * 0.03), cima=False)
             self.pg.display.flip()
             for ev in self.eventos():
                 if ev == 'cima':
@@ -1039,6 +1117,50 @@ class Tela:
             pg.draw.rect(self.tela, (200, 200, 200), (x, y, novo[0], novo[1]))
             self.tela.blit(sup, (x, y))
             legenda = T['moldura_n_de'].format(i=idx + 1, n=len(candidatos))
+            if idx == atual:
+                legenda += ' ' + T['moldura_atual']
+            y = self.texto(legenda, y + novo[1] + int(self.h * 0.02))
+            self.texto(T['moldura_ajuda'], y, self.f_peq, (160, 160, 160))
+            pg.display.flip()
+            for ev in self.eventos():
+                if ev == 'esquerda':
+                    idx = (idx - 1) % len(candidatos)
+                elif ev == 'direita':
+                    idx = (idx + 1) % len(candidatos)
+                elif ev == 'ok':
+                    return arte
+                elif ev in ('voltar', 'sair'):
+                    return None
+            relogio.tick(30)
+
+    def galeria_imagem(self, candidatos, atual_marca):
+        """Shows one cover at a time, large: left/right changes it, A
+        confirms, B cancels. candidatos is [(artwork dict, surface)].
+        Returns the chosen artwork dict, or None. The gallery starts
+        on the current image (the saved pick, or the one applied)."""
+        pg = self.pg
+        atual = 0
+        if atual_marca is not None:
+            for i, (arte, _) in enumerate(candidatos):
+                if f"{arte.get('id')}:{arte.get('revision')}" == str(atual_marca):
+                    atual = i
+                    break
+        idx = atual
+        relogio = pg.time.Clock()
+        while True:
+            arte, sup = candidatos[idx]
+            y = self.fundo()
+            w, h = sup.get_size()
+            maxw, maxh = int(self.w * 0.85), int(self.h * 0.5)
+            f = min(maxw / w, maxh / h)
+            novo = (max(1, round(w * f)), max(1, round(h * f)))
+            try:
+                sup = pg.transform.smoothscale(sup, novo)
+            except ValueError:          # 8-bit images: smoothscale needs 24/32 bits
+                sup = pg.transform.scale(sup, novo)
+            x = (self.w - novo[0]) // 2
+            self.tela.blit(sup, (x, y))
+            legenda = T['imagem_n_de'].format(i=idx + 1, n=len(candidatos))
             if idx == atual:
                 legenda += ' ' + T['moldura_atual']
             y = self.texto(legenda, y + novo[1] + int(self.h * 0.02))
@@ -1213,6 +1335,117 @@ def escolher_moldura(tela):
         gravar_config(CONFIG)
 
 
+def escolher_imagem(tela):
+    """Game image picker: pick a system, then a game, then one of its
+    iiDB covers (A confirms, B cancels without changing anything).
+    The pick is applied at once (frame on top when frames are on) and
+    saved in cache.json, by game; batch runs use the pick, and fall
+    back to the recommended cover if it is gone."""
+    while True:
+        sistemas = sistemas_com_jogos()
+        if not sistemas:
+            tela.mensagem([T['sem_sistemas']])
+            return
+        nomes = [s for s, _ in sistemas]
+        opcoes = [f"{s} ({n} {T['jogos_n']})" for s, n in sistemas]
+        opcoes.append(T['voltar'])
+        sel = tela.menu(opcoes, [T['moldura_sistema']])
+        if sel == len(opcoes) - 1:
+            return
+        sistema = nomes[sel]
+        jogos = [j for s, _, j in ler_jogos() if s == sistema]
+        jogos.sort(key=lambda j: (j['nome'] or j['md5'] or '').lower())
+        while True:
+            cache = ler_cache()
+            opcoes_j = []
+            for j in jogos:
+                chave_j = f"{sistema}/{j['md5'] or j['nome']}"
+                nome = j['nome'] or j['md5'] or '?'
+                if cache.get(chave_j, {}).get('imagem'):
+                    nome += ' ✓'
+                opcoes_j.append(nome)
+            opcoes_j.append(T['voltar'])
+            extra = f"{T['imagem_jogo']} ({len(jogos)} {T['jogos_n']})"
+            selj = tela.menu(opcoes_j, [extra])
+            if selj == len(opcoes_j) - 1:
+                break
+            jogo = jogos[selj]
+            chave_j = f"{sistema}/{jogo['md5'] or jogo['nome']}"
+            chave = ler_chave()
+            if not chave:
+                tela.mensagem([T['sem_chave'], ARQ_CHAVE])
+                continue
+            api = Api(chave, avisar=lambda msg: None)
+            tela.progresso(T['carregando'], 0, 0)
+            try:
+                resultados = api.resolver([pedido_para(sistema, jogo, candidatos=6)])
+                res = resultados[0]
+            except ErroChave:
+                tela.mensagem([T['chave_invalida']])
+                continue
+            except urllib.error.URLError:
+                tela.mensagem([T['sem_rede']])
+                continue
+            except Exception as e:  # noqa: BLE001 - show it and go back to the list
+                tela.mensagem([f"{T['rel_erro']}  {e}"])
+                continue
+            status = (res.get('match') or {}).get('status', res.get('status'))
+            if status == 'not_found':
+                tela.mensagem([T['imagem_sem']])
+                continue
+            if status == 'needs_choice':
+                tela.mensagem([T['imagem_incerto']])
+                continue
+            if status != 'matched':
+                tela.mensagem([f"{T['rel_erro']}  {json.dumps(res)[:200]}"])
+                continue
+            capas = (res.get('artwork') or {}).get('boxart') or []
+            if not capas:
+                tela.mensagem([T['imagem_sem']])
+                continue
+            candidatos = []
+            for arte in capas:
+                try:
+                    dados = baixar(arte['url'])
+                    sup = tela.pg.image.load(io.BytesIO(dados), 'capa.png')
+                    candidatos.append((arte, sup))
+                except Exception:  # noqa: BLE001 - this candidate is skipped
+                    continue
+            if not candidatos:
+                tela.mensagem([T['imagem_erro']])
+                continue
+            atual = (cache.get(chave_j, {}).get('imagem')
+                     or cache.get(chave_j, {}).get('arte'))
+            escolhida = tela.galeria_imagem(candidatos, atual)
+            if escolhida is None:
+                continue
+            marca = f"{escolhida['id']}:{escolhida.get('revision')}"
+            try:
+                dados = baixar(escolhida['url'])
+            except urllib.error.URLError:
+                tela.mensagem([T['sem_rede']])
+                continue
+            except Exception as e:  # noqa: BLE001
+                tela.mensagem([f"{T['rel_erro']}  {e}"])
+                continue
+            linhas = []
+            cache2 = ler_cache()
+            superficies, _tem, marcas = {}, set(), {}
+            if molduras_ligadas():
+                superficies, _tem, marcas = buscar_molduras(api, [sistema], cache2, False, linhas)
+            try:
+                guardar_original(jogo['capa'])
+                gravar_capa(dados, jogo['capa'], escolhida['url'], superficies.get(sistema))
+            except Exception as e:  # noqa: BLE001
+                tela.mensagem([f"{T['rel_erro']}  {e}"])
+                continue
+            marca_moldura = marcas.get(sistema) if superficies.get(sistema) is not None else None
+            cache2[chave_j] = {'status': 'matched', 'arte': marca,
+                               'moldura': marca_moldura, 'imagem': marca}
+            gravar_cache(cache2)
+            tela.mensagem([T['imagem_aplicada'].format(jogo=jogo['nome'] or jogo['md5'])])
+
+
 def modo_tela(pg):
     tela = Tela(pg)
     estado = {'parar': False, 'aviso': ''}
@@ -1224,11 +1457,14 @@ def modo_tela(pg):
 
     while True:
         escolha = tela.menu([T['trocar'], T['simular'], T['desfazer'], T['escolher_sistemas'],
-                             T['escolher_moldura'], T['config'], T['sair']])
-        if escolha == 6:
+                             T['escolher_moldura'], T['escolher_imagem'], T['config'], T['sair']])
+        if escolha == 7:
             break
-        if escolha == 5:
+        if escolha == 6:
             configuracoes(tela)
+            continue
+        if escolha == 5:
+            escolher_imagem(tela)
             continue
         if escolha == 4:
             escolher_moldura(tela)
