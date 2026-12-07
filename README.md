@@ -52,6 +52,12 @@ Uso
   ele, uma por vez (esquerda/direita troca, A confirma, B cancela) e guarda a
   escolhida, uma por sistema. Sem escolha, vale a moldura recomendada. Depois
   de escolher, rode **Trocar todas as capas** para aplicar.
+- **Escolher imagem do jogo**: para um sistema, mostra os jogos dele (os que já
+  têm uma imagem escolhida levam um ✓); para um jogo, mostra as capas que o
+  iiDB tem para ele, uma por vez (esquerda/direita troca, A confirma, B
+  cancela). A imagem é aplicada na hora (com a moldura do sistema por cima,
+  quando as molduras estão ligadas) e guardada em `cache.json`; o **Trocar
+  todas as capas** passa a usar a imagem escolhida.
 - **Configurações**: idioma do aplicativo (**Idioma / Language**: English ou Português,
   padrão English), o **Botão de voltar** (aperte o botão que volta em tudo: menus,
   telas de mensagem, e para o download) e as **Molduras** (Ligado/Desligado),
@@ -73,7 +79,7 @@ Arquivos em `system/coverswap/`
 | Arquivo         | O que é                                                    |
 |-----------------|------------------------------------------------------------|
 | `chave.txt`     | Sua chave do iiDB. Não compartilhe.                        |
-| `cache.json`    | O que já foi baixado (apagado pelo Desfazer).              |
+| `cache.json`    | O que já foi baixado e as imagens escolhidas por jogo (apagado pelo Desfazer). |
 | `config.json`   | Idioma, botão de voltar, molduras e sistemas/molduras escolhidos. |
 | `molduras/`     | Molduras baixadas, uma por sistema (cache).              |
 | `relatorio.txt` | Resultado da última execução, jogo a jogo.                 |
