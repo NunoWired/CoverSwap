@@ -10,6 +10,10 @@ Aplicativo para Batocera / Knulli que troca as capas dos seus jogos pelas capas 
   o `gamelist.xml` não é alterado.
 - Guarda as capas originais em `images/.originais-coverswap/` de cada sistema; a opção
   **Desfazer** coloca todas de volta.
+- Cola a moldura do sistema (platform_border do iiDB) por cima de cada capa; a
+  moldura é baixada uma vez por sistema e guardada em `molduras/`. A opção
+  **Molduras** em Configurações liga/desliga (padrão: ligado). Sistemas sem
+  moldura no iiDB ficam só com a capa.
 - Lembra o que já baixou (`cache.json`): rodar de novo só busca o que mudou.
 - Jogos que o iiDB não conhece, ou que ele não tem certeza de qual são, ficam com a capa
   atual e aparecem no `relatorio.txt`.
@@ -41,8 +45,9 @@ Uso
 - **Simular**: mostra no `relatorio.txt` o que seria trocado, sem trocar nada.
 - **Desfazer**: volta todas as capas originais.
 - **Configurações**: idioma do aplicativo (**Idioma / Language**: English ou Português,
-  padrão English) e o **Botão de voltar** (aperte o botão que volta em tudo: menus,
-  telas de mensagem, e para o download), salvos em `config.json` e lembrados na próxima vez que abrir.
+  padrão English), o **Botão de voltar** (aperte o botão que volta em tudo: menus,
+  telas de mensagem, e para o download) e as **Molduras** (Ligado/Desligado),
+  salvos em `config.json` e lembrados na próxima vez que abrir.
 
 Durante a troca, o botão de voltar (B) para o processo (o que já foi trocado continua trocado). O aplicativo descobre esse botão no arquivo `es_input.cfg` do EmulationStation; em aparelhos que não têm esse arquivo (como o Trimui Smart Pro com Knulli), defina o botão em **Configurações > Botão de voltar**. Sem botão definido, qualquer botão para o processo.
 No fim, reinicie o EmulationStation (**Start > Sair > Reiniciar EmulationStation**): ele
@@ -61,7 +66,8 @@ Arquivos em `system/coverswap/`
 |-----------------|------------------------------------------------------------|
 | `chave.txt`     | Sua chave do iiDB. Não compartilhe.                        |
 | `cache.json`    | O que já foi baixado (apagado pelo Desfazer).              |
-| `config.json`   | Idioma e botão de voltar escolhidos em Configurações.      |
+| `config.json`   | Idioma, botão de voltar e molduras escolhidos em Configurações. |
+| `molduras/`     | Molduras baixadas, uma por sistema (cache).              |
 | `relatorio.txt` | Resultado da última execução, jogo a jogo.                 |
 | `saida.log`     | Mensagens de erro, se o aplicativo fechar sozinho.         |
 
