@@ -135,8 +135,12 @@ Uso
   `config.json` e lembrados na próxima vez que abrir.
 - **Atualizar CoverSwap**: verifica no GitHub se há uma versão mais nova (versões
   numeradas, vX.Y.Z — a versão atual aparece no menu principal, embaixo do
-  título). Se houver, mostra a versão nova e as novidades, e pergunta se quer
-  atualizar (A atualiza, B cancela). A atualização baixa a release, substitui
+  título). A verificação usa a página normal do GitHub
+  (`github.com/.../releases/latest`), e não a API do GitHub: a API tem limite
+  de 60 consultas por hora sem login e pode devolver 403, bloqueando a
+  verificação. Se houver versão nova, mostra a versão e as novidades (quando
+  a API responde; sem as novidades, a atualização é oferecida do mesmo
+  jeito), e pergunta se quer atualizar (A atualiza, B cancela). A atualização baixa a release, substitui
   o `coverswap.py` (guardando o anterior em `coverswap.py.bak`) e os arquivos
   do aplicativo em `roms/ports/` (`CoverSwap.sh`, `images/`), e também entrega
   as imagens do aplicativo em `system/coverswap/` (`CoverSwap-thumb.png`,

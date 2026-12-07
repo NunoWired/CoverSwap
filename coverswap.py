@@ -84,7 +84,7 @@ import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.0.1'
+VERSAO = '1.0.2'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'chave.txt')
@@ -963,7 +963,15 @@ def ler_chave():
 # tarball, replaces coverswap.py and the CoverSwap files in ports/
 # (never gamelist.xml, chave.txt, config.json, cache.json, molduras/
 # or the originals) and restarts itself. Cutting a release is in the
-# README; the first one, v1.0.0, is created after this lands on main.
+# README.
+# The version is checked on the normal GitHub web page
+# (github.com/.../releases/latest), which redirects to
+# /releases/tag/vX.Y.Z — the GitHub API is NOT used for the version:
+# it can answer 403 when its unauthenticated limit (60/hour per IP)
+# is spent, and the check failed on the device because of it. The
+# release notes are fetched from the API as a best-effort extra and
+# may be missing; the update never depends on the API.
+GITHUB_WEB_LATEST = 'https://github.com/NunoWired/CoverSwap/releases/latest'
 GITHUB_API_RELEASE = 'https://api.github.com/repos/NunoWired/coverswap/releases/latest'
 GITHUB_TARBALL = 'https://codeload.github.com/NunoWired/coverswap/tar.gz/refs/tags/{tag}'
 
@@ -1000,22 +1008,46 @@ def formatar_versao(tupla):
     return '.'.join(str(n) for n in tupla)
 
 
-def consultar_release(abrir=None):
-    """The latest GitHub release: {'tag': 'v1.1.0', 'notas': '...'}.
-    Raises URLError when there is no connection, ValueError when the
-    answer is not usable (HTTP error or no tag_name)."""
+def buscar_notas(abrir=None):
+    """Release notes, best-effort, from the GitHub API. Any failure
+    (the API can answer 403 when its unauthenticated limit is spent)
+    returns '' — the update decision never depends on the API."""
     abrir = abrir or urllib.request.urlopen
     req = urllib.request.Request(
         GITHUB_API_RELEASE,
         headers={'User-Agent': AGENTE, 'Accept': 'application/vnd.github+json'})
     try:
-        with abrir(req, timeout=10) as r:
+        with abrir(req, timeout=5) as r:
             dados = json.loads(r.read().decode('utf-8'))
+    except Exception:  # noqa: BLE001 - notes are optional
+        return ''
+    if not isinstance(dados, dict):
+        return ''
+    return str(dados.get('body') or '')
+
+
+def consultar_release(abrir=None):
+    """The latest GitHub release: {'tag': 'v1.1.0', 'notas': '...'}.
+    The version comes from the web page (github.com/.../releases/latest),
+    which redirects to /releases/tag/vX.Y.Z — only the final URL is
+    read, not the page body. The notes come from the API as a
+    best-effort extra (buscar_notas) and may be empty. Raises URLError
+    when there is no connection, ValueError when the answer is not
+    usable (HTTP error or no tag in the redirect)."""
+    abrir = abrir or urllib.request.urlopen
+    req = urllib.request.Request(GITHUB_WEB_LATEST, headers={'User-Agent': AGENTE})
+    try:
+        with abrir(req, timeout=10) as r:
+            url_final = r.geturl()
     except urllib.error.HTTPError as e:
         raise ValueError(f'GitHub: HTTP {e.code}') from e
-    if not isinstance(dados, dict) or not dados.get('tag_name'):
-        raise ValueError('GitHub: resposta sem tag_name')
-    return {'tag': str(dados['tag_name']), 'notas': str(dados.get('body') or '')}
+    marcador = '/releases/tag/'
+    if marcador not in url_final:
+        raise ValueError('GitHub: sem redirecionamento para a tag')
+    tag = url_final.split(marcador, 1)[1].split('/')[0].split('?')[0].strip()
+    if not tag:
+        raise ValueError('GitHub: sem tag')
+    return {'tag': tag, 'notas': buscar_notas(abrir)}
 
 
 def aplicar_atualizacao(dados, tag):
