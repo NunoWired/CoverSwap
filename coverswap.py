@@ -36,10 +36,14 @@ How it works
     first and hero as a fallback, over the <fanart> file) and
     Screenshots (screenshot, over the <image> file) — and Icons
     (icon, saved to icones/<system>/, named after the game, for
-    future theme work; Undo never touches them). Only files that
-    already exist are replaced: a game without the field (or without
-    the file) is skipped and listed in relatorio.txt, and
-    gamelist.xml is never edited.
+    future theme work; Undo never touches them). A game with no field
+    is downloaded too when it has a ROM path (1.2.7): the file goes
+    to the path the Batocera/Knulli scraper would use, and the field
+    is written into that game's gamelist entry (gamelist.xml is
+    backed up first, and only that field is written); a game with
+    neither a field nor a ROM path is skipped and listed in
+    relatorio.txt. Restart EmulationStation after the run so it
+    picks the new fields up.
   - Choosing: main menu > Escolher lists the systems with games, to
     pick which ones to process (saved in config.json; all of them
     when nothing is saved). Main menu > Escolher > Escolher moldura
@@ -84,12 +88,14 @@ iiDB terms (iisu.network/terms, section 8): API access with the user's own
 key, within the published limits; downloaded artwork may be kept for an
 offline personal library. Artwork belongs to its respective owners.
 """
+import html
 import io
 import json
 import math
 import os
 
 os.environ.setdefault('PYGAME_HIDE_SUPPORT_PROMPT', '1')
+import re
 import shutil
 import sys
 import tarfile
@@ -99,7 +105,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.6'
+VERSAO = '1.2.7'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -139,9 +145,10 @@ IGNORAR = {'ports', 'pygame', 'imageviewer', 'recordings', 'library', 'tools', '
 
 # The image types the app can download (main menu > Baixar imagens),
 # one menu option per type. Each type maps to an iiDB slot and to the
-# gamelist.xml field whose file it replaces — always the file that is
-# already there, with the same name; gamelist.xml is never edited.
-# 'campo' is the gamelist field (None for icons: they have no field
+# gamelist.xml field whose file it replaces — usually the file that
+# is already there, with the same name; a game with no field gets the
+# file at the scraper's path and the field written into its gamelist
+# entry (1.2.7, with backup). 'campo' is the gamelist field (None for icons: they have no field
 # and go to icones/<system>/ instead); 'chave' is the key with the
 # file's path in the game dict from ler_jogos(). 'moldura' says
 # whether the platform border is pasted on top (only covers).
@@ -174,7 +181,18 @@ SGDB_API = os.environ.get('CAPAS_SGDB_API', 'https://www.steamgriddb.com/api/v2'
 ARQ_CHAVE_SGDB = os.path.join(PASTA, 'key-steamgriddb.txt')
 ARQ_CHAVE_SGDB_ANTIGA = os.path.join(PASTA, 'chave-steamgriddb.txt')  # old name: read once, then renamed
 SGDB_TIPOS = {'boxart': 'grids', 'background': 'heroes', 'logo': 'logos', 'icon': 'icons'}
-SGDB_DIMENSOES = ('600x900', '512x512', '1024x1024')
+SGDB_DIMENSOES = ('600x900', '512x512', '1024x1024', '512x512,1024x1024')
+# Display labels for the cover sizes: the combined square option is
+# one API value ('512x512,1024x1024' — the API takes both sizes in a
+# single dimensions parameter) but shows as '512x512 + 1024x1024'.
+SGDB_DIMENSAO_ROTULO = {'512x512,1024x1024': '512x512 + 1024x1024'}
+
+
+def _rotulo_dimensao(valor):
+    """Display label for a SteamGridDB cover size (the raw value is
+    what the API gets; the combined option shows with a '+' instead
+    of the comma)."""
+    return SGDB_DIMENSAO_ROTULO.get(valor, valor)
 SGDB_ESTILOS = ('todos', 'alternate', 'blurred', 'material', 'no_logo', 'white_logo')
 SGDB_MIMES = ('todos', 'png', 'jpg', 'webp')
 FONTE_NOME = {'iiddb': 'iiDB', 'sgdb': 'SteamGridDB'}
@@ -295,6 +313,8 @@ TRADUCOES = {
         'escolher_moldura': 'Escolher moldura',
         'sistemas_titulo': 'Sistemas com jogos: {n}',
         'sistemas_ajuda': 'A: marcar/desmarcar | B: voltar (salva)',
+        'marcar_todos': 'Marcar todos',
+        'desmarcar_todos': 'Desmarcar todos',
         'jogos_n': 'jogos',
         'sem_sistemas': 'Nenhum sistema com jogos encontrado.',
         'nenhum_sistema': 'Nenhum sistema selecionado - nada foi trocado.',
@@ -307,6 +327,7 @@ TRADUCOES = {
         'moldura_ajuda': 'Esquerda/direita: trocar | A: confirmar | B: cancelar',
         'escolher_imagem': 'Escolher imagem do jogo',
         'imagem_jogo': 'Para qual jogo?',
+        'jogo_sem_capa': 'sem capa',
         'imagem_n_de': 'Imagem {i} de {n}',
         'imagem_sem': 'Nenhuma imagem encontrada para este jogo.',
         'imagem_incerto': 'O iiDB não tem certeza de qual é este jogo.',
@@ -349,6 +370,8 @@ TRADUCOES = {
         'sim': 'Sim, trocar',
         'nao': 'Não, voltar',
         'rel_erro': 'ERRO',
+        'rel_campo_criado': 'CAMPO CRIADO',
+        'erro_gamelist': 'Não foi possível escrever no gamelist.xml. Nada foi alterado.',
         'rel_nao_achado': 'NÃO ACHADO',
         'rel_incerto': 'INCERTO',
         'rel_sem_capa': 'SEM CAPA',
@@ -461,6 +484,8 @@ TRADUCOES = {
         'escolher_moldura': 'Choose frame',
         'sistemas_titulo': 'Systems with games: {n}',
         'sistemas_ajuda': 'A: check/uncheck | B: back (saves)',
+        'marcar_todos': 'Select all',
+        'desmarcar_todos': 'Deselect all',
         'jogos_n': 'games',
         'sem_sistemas': 'No system with games found.',
         'nenhum_sistema': 'No system selected - nothing was replaced.',
@@ -473,6 +498,7 @@ TRADUCOES = {
         'moldura_ajuda': 'Left/right: change | A: confirm | B: cancel',
         'escolher_imagem': 'Choose game image',
         'imagem_jogo': 'For which game?',
+        'jogo_sem_capa': 'no cover',
         'imagem_n_de': 'Image {i} of {n}',
         'imagem_sem': 'No image found for this game.',
         'imagem_incerto': 'iiDB is not sure which game this is.',
@@ -515,6 +541,8 @@ TRADUCOES = {
         'sim': 'Yes, replace',
         'nao': 'No, go back',
         'rel_erro': 'ERROR',
+        'rel_campo_criado': 'FIELD ADDED',
+        'erro_gamelist': 'Could not write to gamelist.xml. Nothing was changed.',
         'rel_nao_achado': 'NOT FOUND',
         'rel_incerto': 'UNCERTAIN',
         'rel_sem_capa': 'NO COVER',
@@ -1077,14 +1105,148 @@ def baixar(url):
         return r.read()
 
 
+# The image file names the Batocera/Knulli scraper writes for a game
+# (Scraper::getSaveAsPath in batocera-emulationstation): the ROM file
+# name without extension, in images/, with a suffix per media field.
+# CoverSwap 1.2.7 uses the same names when a game has no field yet,
+# so a later scrape finds the file where it expects it.
+SUFIXO_CAMPO = {'thumbnail': 'thumb', 'image': 'image',
+                'marquee': 'marquee', 'fanart': 'fanart'}
+
+
+def _caminho_imagem_scraper(pasta, rom_rel, campo):
+    """Absolute path of the image file the scraper would use for this
+    game and field, or None when there is no ROM path or no suffix
+    for the field. '<rom-stem>-<suffix>.png' in the images/ folder,
+    next to the ROM folder."""
+    if not rom_rel:
+        return None
+    sufixo = SUFIXO_CAMPO.get(campo)
+    base = os.path.splitext(os.path.basename(rom_rel))[0]
+    if not sufixo or not base:
+        return None
+    return os.path.join(pasta, 'images', base + '-' + sufixo + '.png')
+
+
+def _valor_relativo_scraper(pasta, rom_rel, campo):
+    """The gamelist value for the scraper path ('./images/...'), or
+    None when it cannot be derived."""
+    caminho = _caminho_imagem_scraper(pasta, rom_rel, campo)
+    if caminho is None:
+        return None
+    return './' + os.path.relpath(caminho, pasta).replace(os.sep, '/')
+
+
+def _inserir_campo_bloco(bloco, campo, valor):
+    """Inserts (or fills) one field in a <game>...</game> block.
+    Returns the new block, or None when the field is already there
+    with a value. The field goes right after the <path> line, with
+    the same indentation as the other lines, and the rest of the
+    block is left byte-for-byte."""
+    mc = re.search(r'<%s>(.*?)</%s>' % (campo, campo), bloco, re.DOTALL)
+    if mc is not None:
+        if mc.group(1).strip():
+            return None  # already has a value: nothing to write
+        return bloco[:mc.start()] + '<%s>%s</%s>' % (
+            campo, html.escape(valor), campo) + bloco[mc.end():]
+    if re.search(r'<%s\s*/>' % campo, bloco):
+        return re.sub(r'<%s\s*/>' % campo, '<%s>%s</%s>' % (
+            campo, html.escape(valor), campo), bloco, count=1)
+    mp = re.search(r'<path>.*?</path>', bloco, re.DOTALL)
+    if mp is None:
+        return None
+    inicio_linha = bloco.rfind('\n', 0, mp.start()) + 1
+    indent = bloco[inicio_linha:mp.start()]
+    indentacao = indent if not indent.strip() else '\t\t'
+    fim_linha = bloco.find('\n', mp.end())
+    if fim_linha == -1:
+        return bloco[:mp.end()] + '<%s>%s</%s>' % (
+            campo, html.escape(valor), campo) + bloco[mp.end():]
+    return (bloco[:fim_linha + 1] + indentacao + '<%s>%s</%s>\n' % (
+        campo, html.escape(valor), campo) + bloco[fim_linha + 1:])
+
+
+def _escrever_campo_gamelist(jogo, campo):
+    """Writes one media field into this game's <game> entry in its
+    gamelist.xml (1.2.7: for games the scraper never wrote a field
+    for). The gamelist is backed up first (gamelist.xml.bak, the
+    same *.bak pattern the installer uses for the Tools gamelist) —
+    once per gamelist per run, so the backup keeps the state from
+    before this run's first write, even when several games write
+    fields into the same file; only this game's entry is touched,
+    and only this field — the rest of the file is left byte-for-byte.
+    Returns True when the field is now in the file (or was already
+    there with a value). A missing or malformed gamelist, a game
+    that cannot be found in it, or any write error returns False
+    without changing anything: the original text is written back on
+    a failed write. Restart EmulationStation after the run so it
+    picks the new field up."""
+    arq = jogo.get('gamelist')
+    rom = jogo.get('rom')
+    if not arq or not rom or not os.path.isfile(arq):
+        return False
+    try:
+        with open(arq, encoding='utf-8') as f:
+            texto = f.read()
+        ET.fromstring(texto)  # well-formedness: a broken file is never touched
+    except (OSError, ValueError, ET.ParseError):
+        return False
+    valor = _valor_relativo_scraper(os.path.dirname(arq), rom, campo)
+    if valor is None:
+        return False
+    alvo = None
+    for m in re.finditer(r'<game>.*?</game>', texto, re.DOTALL):
+        bloco = m.group(0)
+        mp = re.search(r'<path>(.*?)</path>', bloco, re.DOTALL)
+        if mp is None:
+            continue
+        caminho = html.unescape(mp.group(1)).strip()
+        if caminho == rom.strip() or os.path.normpath(caminho) == os.path.normpath(rom.strip()):
+            alvo = m
+            break
+    if alvo is None:
+        return False
+    novo_bloco = _inserir_campo_bloco(alvo.group(0), campo, valor)
+    if novo_bloco is None:
+        return True
+    novo_texto = texto[:alvo.start()] + novo_bloco + texto[alvo.end():]
+    try:
+        if arq not in _GAMELISTS_COM_BACKUP:
+            shutil.copy2(arq, arq + '.bak')
+            _GAMELISTS_COM_BACKUP.add(arq)
+        with open(arq, 'w', encoding='utf-8') as f:
+            f.write(novo_texto)
+    except OSError:
+        try:
+            with open(arq, 'w', encoding='utf-8') as f:
+                f.write(texto)
+        except OSError:
+            pass
+        return False
+    return True
+
+
+# Gamelists already backed up in this run (see
+# _escrever_campo_gamelist): one backup per file per run.
+_GAMELISTS_COM_BACKUP = set()
+
+
 # ---------------------------------------------------------------- gamelists
 def ler_jogos():
-    """[(system, rom folder, game dict)] for every game that has at
-    least one media field (thumbnail, marquee, fanart or image). The
-    dict holds the resolved file path of each field that exists, or
-    None: 'capa' is the <thumbnail>, 'marquee' the <marquee>,
-    'fanart' the <fanart> and 'image' the <image>. gamelist.xml is
-    only read, never written."""
+    """[(system, rom folder, game dict)] for every game in the
+    gamelists. The dict holds the resolved file path of each media
+    field that exists, or None: 'capa' is the <thumbnail>, 'marquee'
+    the <marquee>, 'fanart' the <fanart> and 'image' the <image>. A
+    game with no media field is included too when it has a <path>
+    (1.2.7): the field's path is derived from the ROM name with the
+    same names the Batocera/Knulli scraper writes (see
+    _caminho_imagem_scraper), and 'campos_novos' lists the fields
+    that were derived because the gamelist has none. 'rom' is the
+    <path> as written in the gamelist, 'gamelist' is the gamelist
+    file this game came from. A game with neither a media field nor
+    a <path> is skipped (there is nothing to download to). This
+    function only reads the gamelist; it never writes it (the field
+    is written by _escrever_campo_gamelist, when a download happens)."""
     jogos = []
     if not os.path.isdir(ROMS):
         return jogos
@@ -1105,9 +1267,10 @@ def ler_jogos():
                     continue
                 campos[campo] = (os.path.normpath(os.path.join(pasta, valor))
                                  if not os.path.isabs(valor) else valor)
-            if not campos:
+            rom = (g.findtext('path') or '').strip()
+            if not campos and not rom:
                 continue
-            jogos.append((sistema, pasta, {
+            jogo = {
                 'nome': (g.findtext('name') or '').strip(),
                 'md5': (g.findtext('md5') or '').strip().lower(),
                 'regiao': (g.findtext('region') or '').strip().lower(),
@@ -1115,7 +1278,18 @@ def ler_jogos():
                 'marquee': campos.get('marquee'),
                 'fanart': campos.get('fanart'),
                 'image': campos.get('image'),
-            }))
+                'rom': rom or None,
+                'gamelist': arq,
+                'campos_novos': set(),
+            }
+            for campo, chave in (('thumbnail', 'capa'), ('marquee', 'marquee'),
+                                 ('fanart', 'fanart'), ('image', 'image')):
+                if jogo[chave] is None and rom:
+                    derivado = _caminho_imagem_scraper(pasta, rom, campo)
+                    if derivado is not None:
+                        jogo[chave] = derivado
+                        jogo['campos_novos'].add(chave)
+            jogos.append((sistema, pasta, jogo))
     return jogos
 
 
@@ -1222,9 +1396,14 @@ def gravar_capa(dados, destino, url, moldura=None, lado_max=LADO_MAX):
     With moldura (a pygame surface), the platform border is pasted over the
     cover first; without pygame the cover is saved without a frame.
     Images wider than lado_max are scaled down (covers use LADO_MAX,
-    backgrounds use 1920 so wide fanart keeps its detail)."""
+    backgrounds use 1920 so wide fanart keeps its detail). The
+    destination folder is created when it does not exist yet (1.2.7:
+    the images/ folder of a game that never had a field)."""
     ext = os.path.splitext(destino)[1].lower()
     temp = destino + '.novo'
+    pasta_destino = os.path.dirname(destino)
+    if pasta_destino:
+        os.makedirs(pasta_destino, exist_ok=True)
     pg = _pg()
     if pg:
         dica = os.path.splitext(url.split('?')[0])[1] or '.png'
@@ -1620,6 +1799,14 @@ def processar(api, simular, progresso, parar, sgdb=None):
                 continue
             try:
                 dados = baixar(arte['url'])
+                if 'capa' in jogo.get('campos_novos', ()):
+                    # No <thumbnail> in the gamelist yet: write the
+                    # field first (with backup), so the downloaded
+                    # cover has somewhere to be found; a failed write
+                    # changes nothing and counts as an error.
+                    if not _escrever_campo_gamelist(jogo, 'thumbnail'):
+                        raise ValueError(T['erro_gamelist'])
+                    linhas.append(f"{T['rel_campo_criado']}  {sistema}  {jogo['nome']}  (thumbnail)")
                 guardar_original(jogo['capa'])
                 gravar_capa(dados, jogo['capa'], arte['url'], superficies.get(sistema))
                 cont['trocadas'] += 1
@@ -1646,14 +1833,17 @@ def processar(api, simular, progresso, parar, sgdb=None):
 
 def processar_tipo(api, tipo, progresso, parar, sgdb=None):
     """Downloads one image type for the selected systems (main menu >
-    Baixar imagens), overwriting only the file the gamelist already
-    points to — gamelist.xml is never edited. Games without the field
-    (or without the file, for logos, backgrounds and screenshots) are
-    skipped and listed in relatorio.txt. iiSU box arts get no frame:
-    the border is already baked in, so no platform border is
-    downloaded or pasted for them. Icons have no gamelist field: they
-    go to icones/<system>/, named after the game, in their original
-    format, and Undo never touches them. sgdb is a Sgdb instance (or
+    Baixar imagens), overwriting the file the gamelist points to. A
+    game with no field is downloaded too when it has a ROM path
+    (1.2.7): the file goes to the path the Batocera/Knulli scraper
+    would use, and the field is written into that game's gamelist
+    entry (with a backup of gamelist.xml first). A game with the
+    field but a missing file is downloaded too. A game with neither
+    a field nor a ROM path is skipped and listed in relatorio.txt.
+    iiSU box arts get no frame: the border is already baked in, so
+    no platform border is downloaded or pasted for them. Icons have
+    no gamelist field: they go to icones/<system>/, named after the
+    game, in their original format, and Undo never touches them. sgdb is a Sgdb instance (or
     None when there is no SteamGridDB key): per batch, the configured
     sources are tried in order (primary, then secondary) — SteamGridDB
     by name, one game at a time, iiDB in batches of 25. Screenshots
@@ -1686,11 +1876,16 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
             elegiveis.append((sistema, jogo))
             continue
         alvo = jogo.get(chave_campo)
-        if alvo is None or (tipo != 'iisu_boxart' and not os.path.isfile(alvo)):
+        if alvo is None:
+            # No field and no ROM path to derive one from (1.2.7):
+            # there is nowhere to download to.
             cont['pulados'] += 1
             linhas.append(f"{T['rel_pulado']}  {sistema}  {jogo['nome']} "
                          f"({T['sem_campo'].format(campo=campo)})")
             continue
+        # A field with a missing file is downloaded too (1.2.7), and
+        # a derived path is written into the gamelist when the file
+        # is saved, so these games are eligible like the others.
         elegiveis.append((sistema, jogo))
     ordem = ordem_fontes(tipo, sgdb is not None)
     usar_sgdb = 'sgdb' in ordem
@@ -1883,6 +2078,14 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
                 continue
             try:
                 dados = baixar(arte['url'])
+                if chave_campo in jogo.get('campos_novos', ()):
+                    # No field in the gamelist yet: write it first
+                    # (with backup), so the downloaded image has
+                    # somewhere to be found; a failed write changes
+                    # nothing and counts as an error.
+                    if not _escrever_campo_gamelist(jogo, campo):
+                        raise ValueError(T['erro_gamelist'])
+                    linhas.append(f"{T['rel_campo_criado']}  {sistema}  {jogo['nome']}  ({campo})")
                 guardar_original(alvo)
                 gravar_capa(dados, alvo, arte['url'],
                             moldura=superficies.get(sistema) if com_moldura else None,
@@ -2736,7 +2939,7 @@ class Tela:
         self._seta_lado(self.w - margem // 2, cy, esquerda=False, a=a)
 
     def menu(self, opcoes, linhas_extra=(), icones=None, painel=False,
-             subtitulo=False, painel_info=None):
+             subtitulo=False, painel_info=None, sel_inicial=0):
         """Up/down moves, A selects, B/Esc picks the last option. Long
         lists scroll: only the rows that fit on screen are drawn, with
         arrows at the top/bottom when there is more to see, and long
@@ -2748,8 +2951,13 @@ class Tela:
         more rows fit on a small screen; the panel ends on the same
         line as the last menu card, above the footer pills, and text
         that does not fit is cut inside it. `subtitulo` shows the
-        green subtitle under the title (main menu only)."""
-        sel = 0
+        green subtitle under the title (main menu only). `sel_inicial`
+        starts the cursor on a row other than the first (1.2.7): the
+        callers keep the last row they were on and pass it back when
+        the menu is shown again, so going back to a long list lands
+        on the item that was picked, not on the first one. The scroll
+        follows the cursor, so no separate scroll position is kept."""
+        sel = max(0, min(sel_inicial, len(opcoes) - 1)) if opcoes else 0
         inicio = 0
         relogio = self.pg.time.Clock()
         x0 = int(self.w * 0.05)
@@ -2855,16 +3063,23 @@ class Tela:
                 self.tela.blit(s, (x, y))
                 y += s.get_height() + int(self.h * 0.01)
 
-    def lista_marcacao(self, opcoes, marcadas, linhas_extra=()):
+    def lista_marcacao(self, opcoes, marcadas, linhas_extra=(), sel_inicial=0,
+                       acoes_todos=False):
         """Checklist: up/down moves, A toggles the checkbox, B goes back.
         Returns the set of selected indices. Long lists scroll, like
         menu(): only the rows that fit on screen are drawn, with
-        arrows at the top/bottom when there is more to see."""
+        arrows at the top/bottom when there is more to see. With
+        `acoes_todos`, the last two options are action rows ("Mark
+        all" / "Unmark all"): they have no checkbox, A on one of them
+        checks or unchecks every real row at once, and they never
+        enter the returned set. `sel_inicial` starts the cursor on a
+        row other than the first."""
         if not opcoes:
             return set()
-        sel = 0
+        sel = max(0, min(sel_inicial, len(opcoes) - 1))
         inicio = 0
         marcadas = set(marcadas)
+        n_reais = len(opcoes) - 2 if acoes_todos else len(opcoes)
         relogio = self.pg.time.Clock()
         x0 = int(self.w * 0.05)
         larg = int(self.w * 0.68)
@@ -2886,17 +3101,20 @@ class Tela:
                 alt = self.f.get_height() + 2 * pad
                 self._cartao(x0, y, larg, alt, i == sel)
                 cx, cy = x0 + pad, y + (alt - lado) // 2
-                self.pg.draw.rect(self.tela, COR_TITULO if i == sel else (170, 170, 175),
-                                  (cx, cy, lado, lado), 2, border_radius=5)
-                if i in marcadas:
-                    self.pg.draw.lines(self.tela, COR_TITULO if i == sel else (170, 170, 175),
-                                       False, [(cx + 2, cy + lado // 2),
-                                               (cx + lado // 3, cy + lado - 3),
-                                               (cx + lado - 2, cy + 2)], 3)
-                limite = larg - lado - 3 * pad
+                acao = acoes_todos and i >= n_reais
+                if not acao:
+                    self.pg.draw.rect(self.tela, COR_TITULO if i == sel else (170, 170, 175),
+                                      (cx, cy, lado, lado), 2, border_radius=5)
+                    if i in marcadas:
+                        self.pg.draw.lines(self.tela, COR_TITULO if i == sel else (170, 170, 175),
+                                           False, [(cx + 2, cy + lado // 2),
+                                                   (cx + lado // 3, cy + lado - 3),
+                                                   (cx + lado - 2, cy + 2)], 3)
+                limite = larg - lado - 3 * pad if not acao else larg - 2 * pad
                 s = self.f.render(self._corta(opcoes[i], self.f, limite), True,
                                   COR_TITULO if i == sel else (210, 210, 215))
-                self.tela.blit(s, (cx + lado + pad, y + (alt - s.get_height()) // 2))
+                self.tela.blit(s, (cx + (lado + pad if not acao else 0),
+                                   y + (alt - s.get_height()) // 2))
             if inicio > 0:
                 self._seta(x0 + larg // 2, y0 - int(self.h * 0.028), cima=True)
             if inicio + max_vis < len(opcoes):
@@ -2909,12 +3127,17 @@ class Tela:
                 elif ev == 'baixo':
                     sel = (sel + 1) % len(opcoes)
                 elif ev == 'ok':
-                    if sel in marcadas:
+                    if acoes_todos and sel >= n_reais:
+                        if sel == n_reais:
+                            marcadas = set(range(n_reais))
+                        else:
+                            marcadas = set()
+                    elif sel in marcadas:
                         marcadas.discard(sel)
                     else:
                         marcadas.add(sel)
                 elif ev in ('voltar', 'sair'):
-                    return marcadas
+                    return {i for i in marcadas if i < n_reais}
             relogio.tick(30)
 
     def galeria_moldura(self, candidatos, atual_id):
@@ -3096,6 +3319,7 @@ def configuracoes(tela):
     """Settings screen: language, back button, frames, the CoverSwap
     image, the image sources (primary/secondary) and the SteamGridDB
     filters, saved in config.json."""
+    sel_cfg = 0  # the settings menu reopens on the last option used
     while True:
         nome_idioma = dict(IDIOMAS).get(IDIOMA_ATUAL, IDIOMA_ATUAL)
         estado_moldura = T['ligado'] if molduras_ligadas() else T['desligado']
@@ -3116,9 +3340,11 @@ def configuracoes(tela):
                                          T['fonte_secundaria_atual'].format(fonte=nome_secundaria),
                                          T['sgdb_chave_atual'].format(estado=estado_chave_sgdb)],
                             icones=['idioma', 'botao_voltar', 'molduras', 'imagem',
-                                    'trocar', 'trocar', 'imagem', 'voltar'])
+                                    'trocar', 'trocar', 'imagem', 'voltar'],
+                            sel_inicial=sel_cfg)
         if escolha == 7:
             return
+        sel_cfg = escolha
         if escolha == 0:
             opcoes = [(nome + (' ✓' if codigo == IDIOMA_ATUAL else ''))
                       for codigo, nome in IDIOMAS]
@@ -3184,6 +3410,7 @@ def config_sgdb(tela):
     epilepsy are never requested; the API has no sort or language
     parameter, so it answers by score. The style applies to covers
     and backgrounds (logos and icons have their own style sets)."""
+    sel_sgdb = 0  # the SteamGridDB menu reopens on the last option used
     while True:
         cfg = sgdb_cfg()
         estado = lambda v: T['ligado'] if v else T['desligado']
@@ -3192,17 +3419,19 @@ def config_sgdb(tela):
         escolha = tela.menu([T['sgdb_dimensao'], T['sgdb_estilo'], T['sgdb_mime'],
                              T['sgdb_humor'], T['sgdb_nsfw'], T['sgdb_untagged'],
                              T['voltar']],
-                            painel_info=[T['sgdb_dimensao_atual'].format(tamanho=cfg['grid_dimensao']),
+                            painel_info=[T['sgdb_dimensao_atual'].format(tamanho=_rotulo_dimensao(cfg['grid_dimensao'])),
                                          T['sgdb_estilo_atual'].format(estilo=T['sgdb_estilo_' + cfg['estilo']]),
                                          T['sgdb_mime_atual'].format(tipo=nome_mime),
                                          T['sgdb_humor_atual'].format(estado=estado(cfg['humor'])),
                                          T['sgdb_nsfw_atual'].format(estado=estado(cfg['nsfw'])),
                                          T['sgdb_untagged_atual'].format(estado=estado(cfg['untagged']))],
-                            icones=[None, None, None, None, None, None, 'voltar'])
+                            icones=[None, None, None, None, None, None, 'voltar'],
+                            sel_inicial=sel_sgdb)
         if escolha == 6:
             return
+        sel_sgdb = escolha
         if escolha == 0:
-            opcoes = [(d + (' ✓' if d == cfg['grid_dimensao'] else ''))
+            opcoes = [(_rotulo_dimensao(d) + (' ✓' if d == cfg['grid_dimensao'] else ''))
                       for d in SGDB_DIMENSOES]
             opcoes.append(T['voltar'])
             sel = tela.menu(opcoes, icones=[None] * len(SGDB_DIMENSOES) + ['voltar'])
@@ -3241,6 +3470,7 @@ def escolher_sistemas(tela):
         return
     nomes = [s for s, _ in sistemas]
     opcoes = [f"{s} ({n} {T['jogos_n']})" for s, n in sistemas]
+    opcoes += [T['marcar_todos'], T['desmarcar_todos']]
     if 'sistemas' in CONFIG:
         salvos = CONFIG.get('sistemas')
         marcadas = {i for i, s in enumerate(nomes)
@@ -3249,8 +3479,10 @@ def escolher_sistemas(tela):
         marcadas = set(range(len(nomes)))
     escolhidas = tela.lista_marcacao(
         opcoes, marcadas,
-        [T['sistemas_titulo'].format(n=len(nomes)), T['sistemas_ajuda']])
-    CONFIG['sistemas'] = [nomes[i] for i in sorted(escolhidas)]
+        [T['sistemas_titulo'].format(n=len(nomes)), T['sistemas_ajuda']],
+        acoes_todos=True)
+    # The two action rows never enter the config: only real systems.
+    CONFIG['sistemas'] = [nomes[i] for i in sorted(escolhidas) if i < len(nomes)]
     gravar_config(CONFIG)
 
 
@@ -3259,6 +3491,7 @@ def escolher_moldura(tela):
     confirms, B cancels without changing anything). One frame per
     system, saved in config.json; without a pick, the recommended
     frame is used. Run "Trocar todas as capas" afterwards to apply it."""
+    sel_sis = 0  # the system list reopens on the last system used
     while True:
         sistemas = sistemas_com_jogos()
         if not sistemas:
@@ -3268,9 +3501,11 @@ def escolher_moldura(tela):
         opcoes = [f"{s} ({n} {T['jogos_n']})" for s, n in sistemas]
         opcoes.append(T['voltar'])
         sel = tela.menu(opcoes, [T['moldura_sistema']],
-                        icones=[None] * len(nomes) + ['voltar'])
+                        icones=[None] * len(nomes) + ['voltar'],
+                        sel_inicial=sel_sis)
         if sel == len(opcoes) - 1:
             return
+        sel_sis = sel
         sistema = nomes[sel]
         chave = ler_chave()
         if not chave:
@@ -3324,6 +3559,7 @@ def escolher_imagem(tela):
     on top when frames are on) and saved in cache.json, by game;
     batch runs use the pick, and fall back to the recommended cover
     if it is gone."""
+    sel_sis = 0  # the system list reopens on the last system used
     while True:
         sistemas = sistemas_com_jogos()
         if not sistemas:
@@ -3333,12 +3569,15 @@ def escolher_imagem(tela):
         opcoes = [f"{s} ({n} {T['jogos_n']})" for s, n in sistemas]
         opcoes.append(T['voltar'])
         sel = tela.menu(opcoes, [T['moldura_sistema']],
-                        icones=[None] * len(nomes) + ['voltar'])
+                        icones=[None] * len(nomes) + ['voltar'],
+                        sel_inicial=sel_sis)
         if sel == len(opcoes) - 1:
             return
+        sel_sis = sel
         sistema = nomes[sel]
         jogos = [j for s, _, j in ler_jogos() if s == sistema and j.get('capa')]
         jogos.sort(key=lambda j: (j['nome'] or j['md5'] or '').lower())
+        selj_guardado = 0  # the game list reopens on the last game used
         while True:
             cache = ler_cache()
             opcoes_j = []
@@ -3347,12 +3586,16 @@ def escolher_imagem(tela):
                 nome = j['nome'] or j['md5'] or '?'
                 if cache.get(chave_j, {}).get('imagem'):
                     nome += ' ✓'
+                if 'capa' in j.get('campos_novos', ()):
+                    nome += f" ({T['jogo_sem_capa']})"
                 opcoes_j.append(nome)
             opcoes_j.append(T['voltar'])
             extra = f"{T['imagem_jogo']} ({len(jogos)} {T['jogos_n']})"
-            selj = tela.menu(opcoes_j, [extra], icones=[None] * len(jogos) + ['voltar'])
+            selj = tela.menu(opcoes_j, [extra], icones=[None] * len(jogos) + ['voltar'],
+                             sel_inicial=selj_guardado)
             if selj == len(opcoes_j) - 1:
                 break
+            selj_guardado = selj
             jogo = jogos[selj]
             chave_j = f"{sistema}/{jogo['md5'] or jogo['nome']}"
             chave = ler_chave()
@@ -3472,6 +3715,13 @@ def escolher_imagem(tela):
             superficies, _tem, marcas = {}, set(), {}
             if molduras_ligadas():
                 superficies, _tem, marcas = buscar_molduras(api, [sistema], cache2, False, linhas)
+            if 'capa' in jogo.get('campos_novos', ()):
+                # No <thumbnail> in the gamelist yet: write the field
+                # first (with backup), so the downloaded cover has
+                # somewhere to be found; a failed write changes nothing.
+                if not _escrever_campo_gamelist(jogo, 'thumbnail'):
+                    tela.mensagem([T['erro_gamelist']])
+                    continue
             try:
                 guardar_original(jogo['capa'])
                 gravar_capa(dados, jogo['capa'], escolhida['url'], superficies.get(sistema))
@@ -3612,10 +3862,12 @@ def baixar_imagens(tela):
     systems, with progress and cancel on the back button."""
     opcoes = [T[TIPOS[t]['rotulo']] for t in ORDEM_TIPOS] + [T['voltar']]
     icones = [TIPOS[t]['icone'] for t in ORDEM_TIPOS] + ['voltar']
+    sel_baixar = 0  # the submenu reopens on the last type used
     while True:
-        sel = tela.menu(opcoes, icones=icones)
+        sel = tela.menu(opcoes, icones=icones, sel_inicial=sel_baixar)
         if sel == len(opcoes) - 1:
             return
+        sel_baixar = sel
         baixar_tipo(tela, ORDEM_TIPOS[sel])
 
 
@@ -3623,12 +3875,15 @@ def escolher(tela):
     """Choose submenu: systems, frame and game image, B back to the
     main menu. The frame and game image picks still apply only to
     the covers (boxart)."""
+    sel_esc = 0  # the submenu reopens on the last option used
     while True:
         sel = tela.menu([T['escolher_sistemas'], T['escolher_moldura'],
                          T['escolher_imagem'], T['voltar']],
-                        icones=['sistemas', 'moldura', 'imagem', 'voltar'])
+                        icones=['sistemas', 'moldura', 'imagem', 'voltar'],
+                        sel_inicial=sel_esc)
         if sel == 3:
             return
+        sel_esc = sel
         if sel == 0:
             escolher_sistemas(tela)
         elif sel == 1:
@@ -3652,15 +3907,17 @@ def modo_tela(pg, migrou=False):
             estado['parar'] = True
         return estado['parar']
 
+    sel_menu = 0  # the main menu reopens on the last option used
     while True:
         escolha = tela.menu([T['baixar_imagens'], T['escolher'], T['simular'], T['desfazer'],
                              T['config'], T['atualizar'], T['sair']],
                             [T['versao_atual'].format(versao=VERSAO)],
                             icones=['atualizar', 'lista', 'simular', 'desfazer',
                                     'config', 'atualizar', 'sair'],
-                            painel=True, subtitulo=True)
+                            painel=True, subtitulo=True, sel_inicial=sel_menu)
         if escolha == 6:
             break
+        sel_menu = escolha
         if escolha == 5:
             atualizar(tela)
             continue
