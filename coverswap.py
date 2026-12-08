@@ -54,12 +54,12 @@ How it works
     ("not_found") are left alone and listed in relatorio.txt.
   - CoverSwap image: Settings > Imagem do CoverSwap picks the
     rectangular cover (600x800) or the square one (800x800, like the
-    iiDB images) shown for CoverSwap itself in Ports; the choice is
+    iiDB images) shown for CoverSwap itself in Tools; the choice is
     saved in config.json and applied at once (the marquee is kept
     too). The image masters live next to coverswap.py.
   - Updating: main menu > Atualizar CoverSwap checks the latest GitHub
     release (numbered versions, vX.Y.Z); when there is a newer one it
-    downloads the release, replaces coverswap.py and the ports files
+    downloads the release, replaces coverswap.py and the tools files
     (never the key, settings, cache, frames, originals or gamelist.xml)
     and restarts the app. The current version shows under the title.
   - Screen: dark Apple-style — near-black background, compact title
@@ -73,7 +73,7 @@ How it works
     on the controller.
 
 Usage
-  On the device: Ports > CoverSwap (screen and controller, pygame).
+  On the device: Tools > CoverSwap (screen and controller, pygame).
   Over SSH:      python3 coverswap.py --texto [--simular | --desfazer]
   Testing:       CAPAS_ROMS=/path/to/roms python3 coverswap.py --texto --simular
 
@@ -99,7 +99,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.5'
+VERSAO = '1.2.6'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -116,12 +116,12 @@ LOTE = 25                 # most lookups per batch (API limit)
 PAUSA = 0.3               # seconds between batches, to stay well under the limits
 LADO_MAX = 1000           # covers larger than this (pixels) are scaled down
 ORIGINAIS = '.originais-coverswap'
-# The CoverSwap image shown for the app itself in Ports: the
+# The CoverSwap image shown for the app itself in Tools: the
 # rectangular cover (600x800, the default) or the square one (800x800,
 # like the iiDB images). Settings > Imagem do CoverSwap picks one,
 # saved in config.json. The masters live next to coverswap.py (the
 # installer and the in-app updater put them there); applying one
-# copies it over roms/ports/images/CoverSwap-thumb.png, the file
+# copies it over roms/tools/images/CoverSwap-thumb.png, the file
 # <image> and <thumbnail> already point to — gamelist.xml is never
 # edited.
 IMAGEM_RETANGULAR = 'retangular'
@@ -132,8 +132,8 @@ IMAGENS_APP = ('images/CoverSwap-thumb.png',
 ARQ_CAPA_RET = os.path.join(PASTA, 'CoverSwap-thumb.png')
 ARQ_CAPA_QUAD = os.path.join(PASTA, 'CoverSwap-thumb-quadrado.png')
 ARQ_MARQUEE_APP = os.path.join(PASTA, 'CoverSwap-marquee.png')
-IMAGEM_THUMB = os.path.join(ROMS, 'ports', 'images', 'CoverSwap-thumb.png')
-IMAGEM_MARQUEE = os.path.join(ROMS, 'ports', 'images', 'CoverSwap-marquee.png')
+IMAGEM_THUMB = os.path.join(ROMS, 'tools', 'images', 'CoverSwap-thumb.png')
+IMAGEM_MARQUEE = os.path.join(ROMS, 'tools', 'images', 'CoverSwap-marquee.png')
 NAO_ACHADO_DIAS = 30      # "not_found" games are not asked again for this long
 IGNORAR = {'ports', 'pygame', 'imageviewer', 'recordings', 'library', 'tools', 'emulators', 'mpv'}
 
@@ -389,6 +389,7 @@ TRADUCOES = {
         'atual_erro_baixar': 'Não foi possível baixar a atualização. Tente de novo mais tarde.',
         'atual_ok': 'Atualizado para a versão {versao}! O CoverSwap vai reiniciar.',
         'atual_reiniciar': 'Não foi possível reiniciar sozinho. Feche e abra o CoverSwap novamente.',
+        'migrou_tools': 'O CoverSwap mudou para Tools. Atualize as listas de jogos (Start > Game Settings > Update Gamelists) para vê-lo lá.',
     },
     'en': {
         'titulo': 'CoverSwap',
@@ -554,6 +555,7 @@ TRADUCOES = {
         'atual_erro_baixar': 'Could not download the update. Try again later.',
         'atual_ok': 'Updated to version {versao}! CoverSwap will restart.',
         'atual_reiniciar': 'Could not restart by itself. Close and open CoverSwap again.',
+        'migrou_tools': 'CoverSwap moved to Tools. Update the game lists (Start > Game Settings > Update Gamelists) to see it there.',
     },
 }
 IDIOMAS = [('pt-BR', 'Português'), ('en', 'English')]
@@ -606,7 +608,7 @@ def imagem_coverswap():
 
 def aplicar_imagem_coverswap(escolha):
     """Applies the chosen CoverSwap image: copies its master over
-    roms/ports/images/CoverSwap-thumb.png (the file <image> and
+    roms/tools/images/CoverSwap-thumb.png (the file <image> and
     <thumbnail> already point to) and makes sure the marquee is there
     too. Never touches gamelist.xml. Returns 'ok', 'sem_arquivos'
     (the masters are missing — an install from before they existed)
@@ -1927,7 +1929,7 @@ def ler_chave():
 # ---------------------------------------------------------------- update (GitHub releases)
 # Numbered versions (vX.Y.Z): the app checks the latest release on
 # GitHub, and when there is a newer one it downloads the release
-# tarball, replaces coverswap.py and the CoverSwap files in ports/
+# tarball, replaces coverswap.py and the CoverSwap files in tools/
 # (never gamelist.xml, key-iidb.txt, config.json, cache.json, molduras/
 # or the originals) and restarts itself. Cutting a release is in the
 # README.
@@ -2017,8 +2019,126 @@ def consultar_release(abrir=None):
     return {'tag': tag, 'notas': buscar_notas(abrir)}
 
 
+# The files for the CoverSwap entry itself (launcher + images),
+# relative to the system-menu folder (roms/ports/ before 1.2.6,
+# roms/tools/ now).
+ARQUIVOS_ENTRADA = ('CoverSwap.sh', 'images/CoverSwap-thumb.png',
+                    'images/CoverSwap-thumb-quadrado.png',
+                    'images/CoverSwap-marquee.png')
+CAMINHO_ENTRADA = './CoverSwap.sh'  # <path> of the CoverSwap game
+
+
+def _ler_bloco_entrada(texto):
+    """The <game>...</game> block of the CoverSwap entry in a gamelist
+    text, or None when the entry is not there."""
+    if not texto or CAMINHO_ENTRADA not in texto:
+        return None
+    pos = texto.find(CAMINHO_ENTRADA)
+    inicio = texto.rfind('<game>', 0, pos)
+    fim = texto.find('</game>', pos)
+    if inicio < 0 or fim < 0:
+        return None
+    return texto[inicio:fim + len('</game>')]
+
+
+def _garantir_entrada_tools(bloco, modelo):
+    """Makes sure roms/tools/gamelist.xml has the CoverSwap game:
+    writes the template when there is no gamelist yet, inserts the
+    <game> block before </gameList> when the entry is missing, does
+    nothing when it is already there. Returns True when the Tools
+    gamelist now has the entry. Only the CoverSwap entry itself is
+    touched — never any game's data."""
+    ferramentas = os.path.join(ROMS, 'tools', 'gamelist.xml')
+    try:
+        if not os.path.isfile(ferramentas):
+            os.makedirs(os.path.dirname(ferramentas), exist_ok=True)
+            with open(ferramentas, 'w', encoding='utf-8') as f:
+                f.write(modelo if modelo else
+                        '<?xml version="1.0"?>\n<gameList>\n' + bloco +
+                        '\n</gameList>\n')
+            return True
+        with open(ferramentas, encoding='utf-8') as f:
+            texto = f.read()
+        if CAMINHO_ENTRADA in texto:
+            return True
+        if '</gameList>' not in texto:
+            return False
+        with open(ferramentas, 'w', encoding='utf-8') as f:
+            f.write(texto.replace('</gameList>', bloco + '\n</gameList>', 1))
+        return True
+    except OSError:
+        return False
+
+
+def migrar_para_tools(modelo=None):
+    """One-time move of CoverSwap itself from Ports to Tools (1.2.6):
+    copies the entry files from roms/ports/ to roms/tools/, makes sure
+    roms/tools/gamelist.xml has the CoverSwap game, and removes the old
+    Ports entry and files. Idempotent and best-effort: returns True
+    when it removed anything from Ports, False otherwise; never raises.
+    modelo is the full tools/gamelist.xml template text (from the
+    release tarball when called from the updater); without it, the
+    <game> block is taken from the old Ports gamelist. The old Ports
+    traces are only removed after the Tools entry is in place, so a
+    failed migration leaves the app working where it was."""
+    try:
+        ports_dir = os.path.join(ROMS, 'ports')
+        tools_dir = os.path.join(ROMS, 'tools')
+        gamelist_ports = os.path.join(ports_dir, 'gamelist.xml')
+        bloco = _ler_bloco_entrada(modelo) if modelo else None
+        texto_ports = None
+        if os.path.isfile(gamelist_ports):
+            try:
+                with open(gamelist_ports, encoding='utf-8') as f:
+                    texto_ports = f.read()
+            except OSError:
+                texto_ports = None
+        if bloco is None and texto_ports is not None:
+            bloco = _ler_bloco_entrada(texto_ports)
+        if bloco is None:
+            return False
+        # 1. Copy the entry files to Tools (the launcher + the images).
+        for rel in ARQUIVOS_ENTRADA:
+            origem = os.path.join(ports_dir, *rel.split('/'))
+            destino = os.path.join(tools_dir, *rel.split('/'))
+            if os.path.isfile(origem) and not os.path.isfile(destino):
+                try:
+                    os.makedirs(os.path.dirname(destino), exist_ok=True)
+                    shutil.copy2(origem, destino)
+                    if rel == 'CoverSwap.sh':
+                        os.chmod(destino, 0o755)
+                except OSError:
+                    return False
+        # 2. Make sure the Tools gamelist has the entry; without it the
+        # app would be nowhere, so stop here and retry next time.
+        if not _garantir_entrada_tools(bloco, modelo):
+            return False
+        # 3. Only now remove the old Ports traces.
+        removeu = False
+        if texto_ports is not None:
+            bloco_ports = _ler_bloco_entrada(texto_ports)
+            if bloco_ports is not None:
+                try:
+                    with open(gamelist_ports, 'w', encoding='utf-8') as f:
+                        f.write(texto_ports.replace(bloco_ports, '', 1))
+                    removeu = True
+                except OSError:
+                    pass
+        for rel in ARQUIVOS_ENTRADA:
+            caminho = os.path.join(ports_dir, *rel.split('/'))
+            try:
+                if os.path.isfile(caminho):
+                    os.remove(caminho)
+                    removeu = True
+            except OSError:
+                pass
+        return removeu
+    except Exception:  # noqa: BLE001 - migration never fails the app
+        return False
+
+
 def aplicar_atualizacao(dados, tag):
-    """Replaces coverswap.py and the CoverSwap files in ports/ with the
+    """Replaces coverswap.py and the CoverSwap files in tools/ with the
     ones from the release tarball (bytes), and puts the app's own
     images next to coverswap.py too. Then it puts back the CoverSwap
     image chosen in Settings > Imagem do CoverSwap — the tarball's
@@ -2065,15 +2185,29 @@ def aplicar_atualizacao(dados, tag):
         if os.path.isfile(caminho_py):
             shutil.copy2(caminho_py, caminho_py + '.bak')
         os.replace(temp_py, caminho_py)
+        # The tarball's own gamelist.xml is only a template: its <game>
+        # block is merged into roms/tools/gamelist.xml by
+        # migrar_para_tools() below, never written over an existing
+        # gamelist.
+        modelo_tools = None
         for m in membros:
             partes = m.name.split('/')
             if 'ports' not in partes:
                 continue
             rel = '/'.join(partes[partes.index('ports') + 1:])
-            if not rel or rel == 'gamelist.xml' or '..' in partes:
+            if not rel or '..' in partes:
+                continue
+            if rel == 'gamelist.xml':
+                try:
+                    modelo_tools = tar.extractfile(m).read().decode('utf-8')
+                except Exception:  # noqa: BLE001 - no template, no merge
+                    modelo_tools = None
                 continue
             dados_m = tar.extractfile(m).read()
-            destino = os.path.join(ROMS, 'ports', *rel.split('/'))
+            # The repo folder is still called ports/ (it holds the files
+            # for the system-menu entry); on the device they live in
+            # roms/tools/ since 1.2.6.
+            destino = os.path.join(ROMS, 'tools', *rel.split('/'))
             os.makedirs(os.path.dirname(destino), exist_ok=True)
             temp = destino + '.novo'
             with open(temp, 'wb') as f:
@@ -2089,7 +2223,7 @@ def aplicar_atualizacao(dados, tag):
                 with open(temp_app, 'wb') as f:
                     f.write(dados_m)
                 os.replace(temp_app, destino_app)
-    # The ports files were just replaced, including the rectangular
+    # The tools files were just replaced, including the rectangular
     # CoverSwap-thumb.png — put back the image chosen in Settings >
     # Imagem do CoverSwap (its master is already next to
     # coverswap.py). Best-effort: a missing master must not fail an
@@ -2097,6 +2231,13 @@ def aplicar_atualizacao(dados, tag):
     try:
         aplicar_imagem_coverswap(imagem_coverswap())
     except Exception:  # noqa: BLE001 - update already applied
+        pass
+    # Move CoverSwap itself to Tools when it still lives in Ports
+    # (users updating from 1.2.5 or older): best-effort, never fails
+    # an update that already worked.
+    try:
+        migrar_para_tools(modelo_tools)
+    except Exception:  # noqa: BLE001 - migration is best-effort
         pass
     return formatar_versao(nova)
 
@@ -2117,7 +2258,7 @@ def reiniciar(executar=None):
 def atualizar(tela):
     """Main menu > Atualizar CoverSwap: checks the latest GitHub
     release, and when there is a newer one, downloads the tag tarball,
-    replaces coverswap.py and the ports files and restarts the app.
+    replaces coverswap.py and the tools files and restarts the app.
     Text mode has no update option (it has no menu)."""
     tela.progresso(T['atual_verificando'], 0, 0)
     try:
@@ -2278,8 +2419,11 @@ class Tela:
 
     def _carregar_logo(self):
         """The CoverSwap cover for the menu side panel, when the app was
-        installed with the ports images (roms/ports/images/)."""
-        for caminho in (os.path.join(ROMS, 'ports', 'images', 'CoverSwap-thumb.png'),
+        installed with the tools images (roms/tools/images/). The old
+        Ports path is kept as a fallback, for an install that has not
+        been moved to Tools yet."""
+        for caminho in (os.path.join(ROMS, 'tools', 'images', 'CoverSwap-thumb.png'),
+                        os.path.join(ROMS, 'ports', 'images', 'CoverSwap-thumb.png'),
                         os.path.join(PASTA, 'CoverSwap-thumb.png')):
             try:
                 if os.path.isfile(caminho):
@@ -3493,12 +3637,15 @@ def escolher(tela):
             escolher_imagem(tela)
 
 
-def modo_tela(pg):
+def modo_tela(pg, migrou=False):
     tela = Tela(pg)
     estado = {'parar': False, 'aviso': ''}
 
     if not ler_chave():
         assistente(tela)
+
+    if migrou:
+        tela.mensagem([T['migrou_tools']])
 
     def parar():
         if any(ev in ('voltar', 'sair') for ev in tela.eventos()):
@@ -3566,9 +3713,14 @@ def modo_tela(pg):
 
 if __name__ == '__main__':
     argumentos = sys.argv[1:]
+    # One-time move from Ports to Tools (1.2.6): best-effort, never
+    # raises; the user is told once, on the launch where it happened.
+    migrou = migrar_para_tools()
     pygame_ok = _pg()
     if '--texto' in argumentos or not pygame_ok:
+        if migrou:
+            print(T['migrou_tools'])
         modo_texto(argumentos)
     else:
-        modo_tela(pygame_ok)
+        modo_tela(pygame_ok, migrou)
 

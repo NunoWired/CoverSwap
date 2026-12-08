@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install CoverSwap — Batocera / Knulli. Run it from the Ports menu.
+# Install CoverSwap — Batocera / Knulli. Run it from the Tools menu.
 #
 # This is the PortMaster-style installer: no SSH, no terminal.
 #
@@ -7,22 +7,22 @@
 #   1. Download this file:
 #        https://raw.githubusercontent.com/NunoWired/coverswap/main/Install.CoverSwap.sh
 #   2. Copy it to the device's shared folder (\\KNULLI\share on Windows),
-#      folder roms/ports/ — on the device it is /userdata/roms/ports/.
+#      folder roms/tools/ — on the device it is /userdata/roms/tools/.
 #   3. On the device: Start > Game Settings > Update Gamelists, so the
-#      "Install CoverSwap" entry shows up in Ports.
-#   4. Open Ports > Install CoverSwap and wait. It downloads the latest
+#      "Install CoverSwap" entry shows up in Tools.
+#   4. Open Tools > Install CoverSwap and wait. It downloads the latest
 #      CoverSwap from GitHub and installs it. At the end it shows the
 #      result (what was installed, or the error) for a few seconds and
 #      closes BY ITSELF — it never waits for a keypress, because a
 #      handheld has no keyboard. After a successful install it deletes
-#      itself, so the "Install CoverSwap" entry disappears from Ports;
+#      itself, so the "Install CoverSwap" entry disappears from Tools;
 #      copy the file again any time to install or update.
 #
 # What it does:
 #   - downloads the latest CoverSwap (main branch) from GitHub
 #   - runs the instalar.sh that comes with it — the same installer used
 #     over SSH (copies files, merges the CoverSwap game into
-#     roms/ports/gamelist.xml with a backup, makes CoverSwap.sh executable)
+#     roms/tools/gamelist.xml with a backup, makes CoverSwap.sh executable)
 #   - logs everything to /userdata/system/coverswap/install.log
 # The iiDB key is NOT asked here: the first time you open CoverSwap, its
 # assistant asks for the key and tests the connection.
@@ -35,16 +35,16 @@
 # waited forever for a key nobody could press, so the installer looked
 # frozen. Since the screen may not be visible at all when a port runs,
 # the reliable signs of success are the "Install CoverSwap" entry
-# disappearing from Ports (after updating the gamelists) and the log at
+# disappearing from Tools (after updating the gamelists) and the log at
 # system/coverswap/install.log.
 #
 # NOTE on the executable bit: files copied to the device over the network
 # share arrive without the executable bit (Batocera's Samba share creates
-# files as 0600), and EmulationStation needs it to launch a .sh port
-# (see the Batocera wiki, systems:ports — "Don't forget to mark them as
-# executable!"). If the "Install CoverSwap" entry does not start, set the
+# files as 0600), and EmulationStation needs it to launch a .sh entry
+# (the Batocera wiki notes that a .sh entry needs the executable bit).
+# If the "Install CoverSwap" entry does not start, set the
 # bit once over SSH:
-#   chmod +x /userdata/roms/ports/Install.CoverSwap.sh
+#   chmod +x /userdata/roms/tools/Install.CoverSwap.sh
 # The installed CoverSwap.sh itself is made executable by instalar.sh,
 # so the app itself always runs once installed.
 #
@@ -72,7 +72,7 @@ _SUMMARY_FILE="$TMPDIR_ROOT/coverswap-install-summary.$$"
 # Path of this script, so it can delete itself after a successful install.
 SCRIPT_PATH="$(cd "$(dirname "$0")" 2>/dev/null && pwd)/$(basename "$0")"
 
-# dialog needs TERM; EmulationStation may launch ports without it.
+# dialog needs TERM; EmulationStation may launch it without TERM set.
 : "${TERM:=linux}"
 
 # The visible console, following Batocera's own scripts (S02resize):
@@ -174,13 +174,13 @@ resumo_final() {
     if [ "$1" -eq 0 ]; then
         _resumo="CoverSwap installed successfully!
 
-Open Ports > CoverSwap to use it.
+Open Tools > CoverSwap to use it.
 The first time, its assistant asks for
 your iiDB key and tests the connection.
 
 This installer will now delete itself.
 To install or update again, copy
-Install.CoverSwap.sh to roms/ports/ again.
+Install.CoverSwap.sh to roms/tools/ again.
 
 This window closes by itself in a few seconds.
 Full log: $LOG"
@@ -190,7 +190,7 @@ Full log: $LOG"
 $2
 
 The installer was NOT deleted, so you
-can run it again from Ports.
+can run it again from Tools.
 
 This window closes by itself in a few seconds.
 Full log: $LOG"
@@ -322,7 +322,7 @@ main() {
     # 6. Run the installer that came with the download. It does the whole
     #    installation (copies files, merges the gamelist with a backup).
     #    It is called with stdin from /dev/null, so it never waits for an
-    #    answer: from the Ports menu there is no keyboard to answer with.
+    #    answer: from the Tools menu there is no keyboard to answer with.
     #    When a key is already installed it is kept; when there is none,
     #    no key is set — the CoverSwap assistant asks for it the first
     #    time you open the app.
@@ -377,7 +377,7 @@ printf '%s\n' "$_RESUMO" >> "$LOG" 2>/dev/null || true
 mostrar_resumo "$_RESUMO"
 
 # On success the installer deletes itself, so the "Install CoverSwap"
-# entry disappears from Ports after updating the gamelists. On failure
+# entry disappears from Tools after updating the gamelists. On failure
 # it stays, so it can be run again.
 rm -f "$_STATUS_FILE" "$_SUMMARY_FILE"
 if [ "$_RC" -eq 0 ] && [ -f "$SCRIPT_PATH" ]; then

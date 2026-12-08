@@ -6,12 +6,18 @@
 #     the app's own images (CoverSwap-thumb.png, the square
 #     CoverSwap-thumb-quadrado.png and CoverSwap-marquee.png), so
 #     Settings > Imagem do CoverSwap can apply them
-#   - copies CoverSwap.sh, gamelist.xml and images/ to /userdata/roms/ports
-#   - merges the CoverSwap game into roms/ports/gamelist.xml when one
+#   - copies CoverSwap.sh, gamelist.xml and images/ to /userdata/roms/tools
+#   - merges the CoverSwap game into roms/tools/gamelist.xml when one
 #     already exists (with a backup, never replacing the whole file)
+#   - removes the old CoverSwap entry and files from roms/ports, so
+#     CoverSwap only shows in Tools (since 1.2.6)
 #   - asks for your iiDB API key, tests it, and saves it as key-iidb.txt
 #   - asks for your SteamGridDB API key (optional, second image
 #     source), tests it, and saves it as key-steamgriddb.txt
+#
+# NOTE: the repo folder with CoverSwap.sh, gamelist.xml and images/ is
+# still called ports/ (it holds the files for the system-menu entry);
+# on the device they install into roms/tools/.
 #
 # How to use:
 #   1. Get the CoverSwap files on the device, for example by copying the
@@ -36,7 +42,8 @@ API_BASE="${COVER_API:-https://iidb-api.iisu.network/api/v1}"
 SGDB_BASE="${COVER_SGDB_API:-https://www.steamgriddb.com/api/v2}"
 
 APP_DIR="$USERDATA/system/coverswap"
-PORTS_DIR="$USERDATA/roms/ports"
+TOOLS_DIR="$USERDATA/roms/tools"
+PORTS_DIR="$USERDATA/roms/ports"  # old home (before 1.2.6): only read here, to remove its traces
 
 
 # Back up a file that already exists (as file.bak), and say so.
@@ -323,60 +330,104 @@ if ! command -v python3 >/dev/null 2>&1; then
     echo "WARNING: python3 was not found on this device. CoverSwap needs it to run."
 fi
 
-# 5. Install the app and the Ports entry.
-mkdir -p "$APP_DIR" "$PORTS_DIR/images"
+# 5. Install the app and the Tools entry.
+mkdir -p "$APP_DIR" "$TOOLS_DIR/images"
 install_file "$SRC/coverswap.py" "$APP_DIR/coverswap.py"
-install_file "$SRC/ports/CoverSwap.sh" "$PORTS_DIR/CoverSwap.sh"
-chmod +x "$PORTS_DIR/CoverSwap.sh"
-install_file "$SRC/ports/images/CoverSwap-thumb.png" "$PORTS_DIR/images/CoverSwap-thumb.png"
-install_file "$SRC/ports/images/CoverSwap-thumb-quadrado.png" "$PORTS_DIR/images/CoverSwap-thumb-quadrado.png"
-install_file "$SRC/ports/images/CoverSwap-marquee.png" "$PORTS_DIR/images/CoverSwap-marquee.png"
+install_file "$SRC/ports/CoverSwap.sh" "$TOOLS_DIR/CoverSwap.sh"
+chmod +x "$TOOLS_DIR/CoverSwap.sh"
+install_file "$SRC/ports/images/CoverSwap-thumb.png" "$TOOLS_DIR/images/CoverSwap-thumb.png"
+install_file "$SRC/ports/images/CoverSwap-thumb-quadrado.png" "$TOOLS_DIR/images/CoverSwap-thumb-quadrado.png"
+install_file "$SRC/ports/images/CoverSwap-marquee.png" "$TOOLS_DIR/images/CoverSwap-marquee.png"
 # The app's own images also live next to coverswap.py, so Settings >
 # Imagem do CoverSwap can apply the rectangular or the square cover.
 install_file "$SRC/ports/images/CoverSwap-thumb.png" "$APP_DIR/CoverSwap-thumb.png"
 install_file "$SRC/ports/images/CoverSwap-thumb-quadrado.png" "$APP_DIR/CoverSwap-thumb-quadrado.png"
 install_file "$SRC/ports/images/CoverSwap-marquee.png" "$APP_DIR/CoverSwap-marquee.png"
 # Keep the CoverSwap image the user chose: installing overwrites
-# roms/ports/images/CoverSwap-thumb.png with the rectangular master,
+# roms/tools/images/CoverSwap-thumb.png with the rectangular master,
 # so when config.json says 'quadrada', put the square one back.
 # A fresh install has no config.json and keeps the rectangular one.
 if [ -f "$APP_DIR/config.json" ] \
     && grep -q '"imagem_coverswap"[[:space:]]*:[[:space:]]*"quadrada"' \
         "$APP_DIR/config.json" 2>/dev/null \
     && [ -f "$APP_DIR/CoverSwap-thumb-quadrado.png" ]; then
-    cp "$APP_DIR/CoverSwap-thumb-quadrado.png" "$PORTS_DIR/images/CoverSwap-thumb.png"
+    cp "$APP_DIR/CoverSwap-thumb-quadrado.png" "$TOOLS_DIR/images/CoverSwap-thumb.png"
     echo "Kept the square CoverSwap image (from config.json)."
 fi
 
-# 6. Ports gamelist: copy it when there is none, merge the CoverSwap game
+# 6. Tools gamelist: copy it when there is none, merge the CoverSwap game
 #    into it when there is one (never replace the whole file).
-if [ ! -f "$PORTS_DIR/gamelist.xml" ]; then
-    cp "$SRC/ports/gamelist.xml" "$PORTS_DIR/gamelist.xml"
-    echo "Installed: $PORTS_DIR/gamelist.xml"
-elif grep -q '<path>./CoverSwap.sh</path>' "$PORTS_DIR/gamelist.xml"; then
-    echo "CoverSwap is already in $PORTS_DIR/gamelist.xml — nothing to merge."
+if [ ! -f "$TOOLS_DIR/gamelist.xml" ]; then
+    cp "$SRC/ports/gamelist.xml" "$TOOLS_DIR/gamelist.xml"
+    echo "Installed: $TOOLS_DIR/gamelist.xml"
+elif grep -q '<path>./CoverSwap.sh</path>' "$TOOLS_DIR/gamelist.xml"; then
+    echo "CoverSwap is already in $TOOLS_DIR/gamelist.xml — nothing to merge."
 else
-    backup "$PORTS_DIR/gamelist.xml"
+    backup "$TOOLS_DIR/gamelist.xml"
     BLOCO=$(mktemp 2>/dev/null || echo "/tmp/coverswap-bloco.$$")
     sed -n '/<game>/,/<\/game>/p' "$SRC/ports/gamelist.xml" > "$BLOCO"
     if awk -v blkfile="$BLOCO" '
             BEGIN { while ((getline l < blkfile) > 0) bloco = bloco l "\n" }
             /<\/gameList>/ && !feito { printf "%s", bloco; feito = 1 }
             { print }
-        ' "$PORTS_DIR/gamelist.xml" > "$PORTS_DIR/gamelist.xml.novo"; then
-        mv "$PORTS_DIR/gamelist.xml.novo" "$PORTS_DIR/gamelist.xml"
+        ' "$TOOLS_DIR/gamelist.xml" > "$TOOLS_DIR/gamelist.xml.novo"; then
+        mv "$TOOLS_DIR/gamelist.xml.novo" "$TOOLS_DIR/gamelist.xml"
     else
-        rm -f "$PORTS_DIR/gamelist.xml.novo"
+        rm -f "$TOOLS_DIR/gamelist.xml.novo"
     fi
     rm -f "$BLOCO"
-    if grep -q '<path>./CoverSwap.sh</path>' "$PORTS_DIR/gamelist.xml"; then
-        echo "Merged CoverSwap into $PORTS_DIR/gamelist.xml (backup: gamelist.xml.bak)."
+    if grep -q '<path>./CoverSwap.sh</path>' "$TOOLS_DIR/gamelist.xml"; then
+        echo "Merged CoverSwap into $TOOLS_DIR/gamelist.xml (backup: gamelist.xml.bak)."
     else
-        cp "$PORTS_DIR/gamelist.xml.bak" "$PORTS_DIR/gamelist.xml"
-        echo "WARNING: could not merge into $PORTS_DIR/gamelist.xml (no </gameList> found)."
+        cp "$TOOLS_DIR/gamelist.xml.bak" "$TOOLS_DIR/gamelist.xml"
+        echo "WARNING: could not merge into $TOOLS_DIR/gamelist.xml (no </gameList> found)."
         echo "Nothing was changed. Please merge the CoverSwap <game> block from"
-        echo "ports/gamelist.xml into $PORTS_DIR/gamelist.xml by hand."
+        echo "ports/gamelist.xml into $TOOLS_DIR/gamelist.xml by hand."
     fi
+fi
+
+# 6b. Move from Ports (1.2.6): remove the old CoverSwap entry from
+#     roms/ports/gamelist.xml and the old Ports files, so CoverSwap
+#     only shows in Tools. Other Ports games are never touched. Only
+#     runs when the Tools gamelist has the entry (so the app stays
+#     reachable if the merge above failed). Best-effort: a failure
+#     here never fails the installation.
+if grep -q '<path>./CoverSwap.sh</path>' "$TOOLS_DIR/gamelist.xml" 2>/dev/null; then
+    if [ -f "$PORTS_DIR/gamelist.xml" ] \
+        && grep -q '<path>./CoverSwap.sh</path>' "$PORTS_DIR/gamelist.xml"; then
+        backup "$PORTS_DIR/gamelist.xml"
+        if awk '
+                /<game>/ { em_jogo = 1; bloco = ""; }
+                em_jogo {
+                    bloco = bloco $0 "\n"
+                    if (/<\/game>/) {
+                        em_jogo = 0
+                        if (bloco !~ /CoverSwap\.sh/) printf "%s", bloco
+                    }
+                    next
+                }
+                { print }
+            ' "$PORTS_DIR/gamelist.xml" > "$PORTS_DIR/gamelist.xml.novo"; then
+            mv "$PORTS_DIR/gamelist.xml.novo" "$PORTS_DIR/gamelist.xml"
+            if grep -q '<path>./CoverSwap.sh</path>' "$PORTS_DIR/gamelist.xml"; then
+                cp "$PORTS_DIR/gamelist.xml.bak" "$PORTS_DIR/gamelist.xml"
+                echo "WARNING: could not remove the old entry from $PORTS_DIR/gamelist.xml."
+            else
+                echo "Removed the old CoverSwap entry from $PORTS_DIR/gamelist.xml."
+            fi
+        else
+            rm -f "$PORTS_DIR/gamelist.xml.novo"
+            echo "WARNING: could not remove the old entry from $PORTS_DIR/gamelist.xml."
+        fi
+    fi
+    for _f in "$PORTS_DIR/CoverSwap.sh" \
+             "$PORTS_DIR/images/CoverSwap-thumb.png" \
+             "$PORTS_DIR/images/CoverSwap-thumb-quadrado.png" \
+             "$PORTS_DIR/images/CoverSwap-marquee.png"; do
+        if [ -f "$_f" ]; then
+            rm -f "$_f" && echo "Removed old Ports file: $_f"
+        fi
+    done
 fi
 
 # 7. iiDB key (tested before saving).
@@ -393,8 +444,8 @@ echo "Done! CoverSwap is installed."
 echo ""
 echo "Next steps:"
 echo "  1. On the device, open the Start menu > Game Settings > Update Gamelists"
-echo "     so CoverSwap appears in Ports."
-echo "  2. Open Ports > CoverSwap and enjoy."
+echo "     so CoverSwap appears in Tools."
+echo "  2. Open Tools > CoverSwap and enjoy."
 echo ""
 echo "If CoverSwap does not appear, restart EmulationStation"
 echo "(Start > Quit > Restart EmulationStation) and try again."
