@@ -34,32 +34,37 @@ using your own (optional) SteamGridDB key.
 Installation
 ----------
 
-### Via the Ports menu (recommended)
+Since 1.2.6 CoverSwap lives in **Tools** (`roms/tools/`), next to Update
+Tabs Theme. If you installed it in Ports before, updating — in the app
+(**Update CoverSwap**), with the installer below, or with Update Tabs
+Theme — moves it to Tools and removes the old Ports entry by itself.
+
+### Via the Tools menu (recommended)
 
 No SSH and no terminal, like PortMaster:
 
 1. Download the `Install.CoverSwap.sh` file:
    https://raw.githubusercontent.com/NunoWired/coverswap/main/Install.CoverSwap.sh
 2. Copy it to the device's shared folder on your computer
-   (`\\KNULLI\share` on Windows), folder `roms/ports/` — on the device it is
-   `/userdata/roms/ports/`.
+   (`\\KNULLI\share` on Windows), folder `roms/tools/` — on the device it is
+   `/userdata/roms/tools/`.
 3. On the device: **Start > Game Settings > Update Gamelists**, so the
-   **Install CoverSwap** item shows up in **Ports**.
-4. Open **Ports > Install CoverSwap** and wait. It downloads the latest
+   **Install CoverSwap** item shows up in **Tools**.
+4. Open **Tools > Install CoverSwap** and wait. It downloads the latest
    CoverSwap from GitHub and installs everything (it's the same installer as
    the step below, just without SSH). At the end, it shows the result — what was
    installed, or the error if something failed — for a few seconds and closes
    by itself. You don't need to press anything: on a controller-only device
    there is no key to press, and the screen may not even appear during the
    installation (on the Trimui it stays black the whole time). The sign that it
-   worked is the **Install CoverSwap** item disappearing from the **Ports**
+   worked is the **Install CoverSwap** item disappearing from the **Tools**
    menu (step 5) and the log in `system/coverswap/install.log`.
 5. After a successful install, the installer deletes itself: the
-   **Install CoverSwap** item disappears from the **Ports** menu after updating
+   **Install CoverSwap** item disappears from the **Tools** menu after updating
    the game lists. To update CoverSwap later, use the **Update CoverSwap**
    option inside the app (see Usage) — the installer is only needed again if
    you delete the app or want to reinstall from scratch.
-6. Then open **Ports > CoverSwap**. The first time, the app's assistant
+6. Then open **Tools > CoverSwap**. The first time, the app's assistant
    asks for your iiDB key and tests the connection — the key is not asked for during installation.
    It also mentions the optional SteamGridDB key (second image source).
 
@@ -71,9 +76,9 @@ Details:
   (in the shared folder, folder `system/coverswap/`). If something goes wrong,
   that's the file to look at — or to send to whoever is helping you.
 - Files copied through the shared folder arrive without the executable bit, and
-  EmulationStation needs it to run a `.sh` (see the Batocera wiki,
-  systems:ports). If the **Install CoverSwap** item doesn't open, run once via SSH:
-  `chmod +x /userdata/roms/ports/Install.CoverSwap.sh`. The app's `CoverSwap.sh`
+  EmulationStation needs it to run a `.sh` (the Batocera wiki notes that a `.sh`
+  entry needs the executable bit). If the **Install CoverSwap** item doesn't open, run once via SSH:
+  `chmod +x /userdata/roms/tools/Install.CoverSwap.sh`. The app's `CoverSwap.sh`
   is installed with the right bit by the installer, so the app itself always runs.
 
 ### With the installer via SSH (alternative)
@@ -92,10 +97,10 @@ Details:
    exists as `*.bak`), asks for your iiDB key, tests the key on the spot and
    creates `key-iidb.txt`, then asks for your SteamGridDB key (optional — Enter
    skips it), tests it on the spot and creates `key-steamgriddb.txt`. If a
-   `roms/ports/gamelist.xml` already exists, it merges the
+   `roms/tools/gamelist.xml` already exists, it merges the
    CoverSwap block into it without deleting the rest.
 5. On the device: **Start > Game Settings > Update Gamelists**, so the
-   item shows up in **Ports**, with cover and logo. (EmulationStation may overwrite
+   item shows up in **Tools**, with cover and logo. (EmulationStation may overwrite
    `gamelist.xml` if it is open while you install; if the item doesn't appear, update
    the lists again and restart the device.)
 
@@ -107,7 +112,8 @@ Details:
    (`\\KNULLI\share` on Windows) and copy:
    - `coverswap.py` to `system/coverswap/`
    - the contents of the `ports/` folder (`CoverSwap.sh`, `gamelist.xml` and `images/`) to
-     `roms/ports/`. If you already have a `roms/ports/gamelist.xml`, don't replace it: just copy the
+     `roms/tools/`. (The folder is still called `ports/` in the repository — it holds
+     the files for the system-menu entry.) If you already have a `roms/tools/gamelist.xml`, don't replace it: just copy the
      CoverSwap `<game>...</game>` block into it.
    - the app images (`ports/images/CoverSwap-thumb.png`,
      `ports/images/CoverSwap-thumb-quadrado.png` and `ports/images/CoverSwap-marquee.png`)
@@ -118,13 +124,13 @@ Details:
    `key-steamgriddb.txt` the same way with your free SteamGridDB key
    (optional — without it, the app only uses iiDB).
 4. On the device: **Start > Game Settings > Update Gamelists**, so the
-   item shows up in **Ports**, with cover and logo. (EmulationStation may overwrite
+   item shows up in **Tools**, with cover and logo. (EmulationStation may overwrite
    `gamelist.xml` if it is open while you copy; if the cover doesn't appear, copy
    again and restart the device.)
 
 Usage
 ---
-**Ports > CoverSwap.** Up and down on the D-pad selects; the confirm button (A) picks the option and the back button (B) goes back or exits.
+**Tools > CoverSwap.** Up and down on the D-pad selects; the confirm button (A) picks the option and the back button (B) goes back or exits.
 
 - **Download images**: one option per image type — each downloads that type for
   the chosen systems (see **Choose > Choose systems**), with progress and
@@ -188,7 +194,7 @@ Usage
   default English), the **Back button** (press the button that goes back everywhere: menus,
   message screens, and to stop the download), **Frames** (On/Off), the
   **CoverSwap image** (**Rectangular** or **Square**: the cover shown for
-  CoverSwap in Ports — the square one has the 1:1 format of the iiDB covers; applied
+  CoverSwap in Tools — the square one has the 1:1 format of the iiDB covers; applied
   on the spot, just update the game lists to see it), the **Primary source**
   and **Secondary source** (iiDB / SteamGridDB / None for the secondary) and
   the **SteamGridDB** filters (cover size, style, file type, tags — see
@@ -204,13 +210,15 @@ Usage
   the API answers; without the release notes, the update is offered anyway),
   and asks if you want to update (A updates, B cancels). The update downloads the release, replaces
   `coverswap.py` (keeping the previous one in `coverswap.py.bak`) and the app
-  files in `roms/ports/` (`CoverSwap.sh`, `images/`), and also delivers
+  files in `roms/tools/` (`CoverSwap.sh`, `images/`), and also delivers
   the app images to `system/coverswap/` (`CoverSwap-thumb.png`,
   `CoverSwap-thumb-quadrado.png` and `CoverSwap-marquee.png`), and restarts the
   app by itself. It keeps the CoverSwap image you chose in Settings
   (re-applied after the files are replaced, so a chosen square cover stays
-  square). It never touches `gamelist.xml`, `key-iidb.txt`,
-  `config.json`, `cache.json`, `molduras/` or the original covers. Without
+  square). It never touches `key-iidb.txt`,
+  `config.json`, `cache.json`, `molduras/` or the original covers. Of the
+  gamelists it only moves the CoverSwap entry itself from Ports to Tools
+  (it never touches any game's data). Without
   internet, it says it couldn't check. In text mode (via SSH) there is no
   update option: it only exists in the app with a screen.
 
@@ -258,7 +266,7 @@ Files in `system/coverswap/`
 | `icones/`       | Downloaded icons, one folder per system, named after the game (kept by Undo). |
 | `relatorio.txt` | Result of the last run, game by game.                        |
 | `saida.log`     | Error messages, if the app closes by itself.                 |
-| `install.log`   | Log of the last installation via the Ports menu (what was done and errors). |
+| `install.log`   | Log of the last installation via the Tools menu (what was done and errors). |
 
 If you still have the old key files (`chave.txt` or `chave-steamgriddb.txt`), the app
 moves them to the new names by itself the next time it runs — nothing to do.
@@ -284,7 +292,7 @@ turns the last two on in Settings > SteamGridDB.
 The CoverSwap cover and logo (`ports/images/`, drawings in `arte/`) were made for it:
 the rectangular cover (`capa.svg`, 600x800) and the square one (`capa-quadrada.svg`, 800x800, in
 the format of the iiDB covers), and the logo (`logo.svg`, 442x88). The installer and the in-app update
-put the PNGs in `system/coverswap/`; the **CoverSwap image** option in Settings chooses which cover is shown in Ports.
+put the PNGs in `system/coverswap/`; the **CoverSwap image** option in Settings chooses which cover is shown in Tools.
 
 Covers: [iiDB](https://iidb.iisu.network). The artwork belongs to its respective owners.
 CoverSwap is not made or endorsed by iiSU; "iiDB" and "iiSU" are trademarks of iiSU LLC,
