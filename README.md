@@ -6,6 +6,8 @@ CoverSwap
 =========
 ![Version](https://img.shields.io/github/v/release/NunoWired/CoverSwap)
 ![Platform](https://img.shields.io/badge/platform-Batocera%20%7C%20Knulli-orange)
+![Downloads](https://img.shields.io/github/downloads/NunoWired/CoverSwap/total)
+![Last commit](https://img.shields.io/github/last-commit/NunoWired/CoverSwap)
 
 Version 1.2.8
 
