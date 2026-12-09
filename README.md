@@ -1,5 +1,13 @@
+<p align="center">
+  <img src="ports/images/CoverSwap-thumb-quadrado.png" width="360" alt="CoverSwap square cover">
+</p>
+
 CoverSwap
 =========
+![Version](https://img.shields.io/github/v/release/NunoWired/CoverSwap)
+![Platform](https://img.shields.io/badge/platform-Batocera%20%7C%20Knulli-orange)
+![Last commit](https://img.shields.io/github/last-commit/NunoWired/CoverSwap)
+
 Version 1.2.8
 
 App by NunoWired.
