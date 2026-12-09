@@ -9,8 +9,11 @@ How it works
   - Asks iiDB, 25 games per request (POST /api/v1/resolve/batch), for the
     game and its "boxart" in one go.
   - Saves the new cover over the file named in <thumbnail> (same name, same
-    format), so gamelist.xml is never touched: EmulationStation rewrites that
-    file itself and could undo any change made to it.
+    format). When a game has no media field yet, the field is written
+    into its gamelist entry (1.2.7, with a backup first) — and when
+    the app exits it restarts EmulationStation itself (1.2.8, killed
+    rather than asked to quit: on a clean exit ES rewrites
+    gamelist.xml from memory and would drop the new fields).
   - Before replacing, the original goes to images/.originais-coverswap/, and the
     "Undo" option puts every original back.
   - Remembers what it downloaded (cache.json), so running it again only
@@ -42,8 +45,9 @@ How it works
     is written into that game's gamelist entry (gamelist.xml is
     backed up first, and only that field is written); a game with
     neither a field nor a ROM path is skipped and listed in
-    relatorio.txt. Restart EmulationStation after the run so it
-    picks the new fields up.
+    relatorio.txt. When fields are created, the app restarts
+    EmulationStation itself when you exit (killed, so it cannot
+    rewrite the gamelist on exit) so it picks the new fields up.
   - Choosing: main menu > Escolher lists the systems with games, to
     pick which ones to process (saved in config.json; all of them
     when nothing is saved). Main menu > Escolher > Escolher moldura
@@ -97,15 +101,17 @@ import os
 os.environ.setdefault('PYGAME_HIDE_SUPPORT_PROMPT', '1')
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.7'
+VERSAO = '1.2.8'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -351,6 +357,7 @@ TRADUCOES = {
         'resumo_pulados': 'Pulados (sem {campo}): {n}',
         'resumo2': 'Não encontrados: {nao_achados}   Incertos: {incertos}   Erros: {erros}',
         'relatorio': 'Detalhes em relatorio.txt. Reinicie o EmulationStation para ver as capas novas.',
+        'reinicio_es': 'O gamelist mudou: o EmulationStation vai reiniciar sozinho para mostrar as imagens novas.',
         'desfeito': 'Arquivos originais de volta: {n}',
         'desfeito_criados': 'Arquivos e campos criados removidos: {n}',
         'cancelar_qualquer': 'Aperte qualquer botão para parar',
@@ -525,6 +532,7 @@ TRADUCOES = {
         'resumo_pulados': 'Skipped (no {campo}): {n}',
         'resumo2': 'Not found: {nao_achados}   Uncertain: {incertos}   Errors: {erros}',
         'relatorio': 'Details in relatorio.txt. Restart EmulationStation to see the new covers.',
+        'reinicio_es': 'The gamelist changed: EmulationStation will restart by itself to show the new images.',
         'desfeito': 'Original files restored: {n}',
         'desfeito_criados': 'Created files and fields removed: {n}',
         'cancelar_qualquer': 'Press any button to stop',
@@ -1185,8 +1193,10 @@ def _escrever_campo_gamelist(jogo, campo):
     there with a value). A missing or malformed gamelist, a game
     that cannot be found in it, or any write error returns False
     without changing anything: the original text is written back on
-    a failed write. Restart EmulationStation after the run so it
-    picks the new field up."""
+    a failed write. A field actually written here is recorded in
+    _GAMELISTS_ALTERADOS, so the app restarts EmulationStation
+    (killed, so it cannot rewrite the gamelist on exit) when you
+    exit, and the fresh ES picks the new field up (1.2.8)."""
     arq = jogo.get('gamelist')
     rom = jogo.get('rom')
     if not arq or not rom or not os.path.isfile(arq):
@@ -1222,6 +1232,10 @@ def _escrever_campo_gamelist(jogo, campo):
             _GAMELISTS_COM_BACKUP.add(arq)
         with open(arq, 'w', encoding='utf-8') as f:
             f.write(novo_texto)
+        # The gamelist changed on disk: EmulationStation must be
+        # restarted (killed, so it cannot rewrite the file on exit)
+        # for the new field to be picked up (1.2.8).
+        _GAMELISTS_ALTERADOS.add(arq)
     except OSError:
         try:
             with open(arq, 'w', encoding='utf-8') as f:
@@ -1287,6 +1301,10 @@ def _remover_campo_gamelist(gamelist, rom, campo):
             _GAMELISTS_COM_BACKUP.add(gamelist)
         with open(gamelist, 'w', encoding='utf-8') as f:
             f.write(novo_texto)
+        # The gamelist changed on disk: EmulationStation must be
+        # restarted (killed, so it cannot rewrite the file on exit)
+        # for the removal to be picked up (1.2.8).
+        _GAMELISTS_ALTERADOS.add(gamelist)
     except OSError:
         try:
             with open(gamelist, 'w', encoding='utf-8') as f:
@@ -1300,6 +1318,23 @@ def _remover_campo_gamelist(gamelist, rom, campo):
 # Gamelists already backed up in this run (see
 # _escrever_campo_gamelist): one backup per file per run.
 _GAMELISTS_COM_BACKUP = set()
+
+
+# Gamelists this run changed on disk (a field created by
+# _escrever_campo_gamelist, or removed by _remover_campo_gamelist):
+# EmulationStation must be restarted for the change to be picked up
+# — see reiniciar_es_gamelist (1.2.8).
+_GAMELISTS_ALTERADOS = set()
+# The set survives the app's own restart (os.execv keeps the
+# environment): reiniciar() saves it in COVERSWAP_GAMELISTS_ALTERADOS
+# before re-execing, so a mid-session update does not lose the
+# pending ES restart.
+if os.environ.get('COVERSWAP_GAMELISTS_ALTERADOS'):
+    try:
+        _GAMELISTS_ALTERADOS.update(
+            json.loads(os.environ['COVERSWAP_GAMELISTS_ALTERADOS']))
+    except (ValueError, TypeError):
+        pass
 
 
 # ---------------------------------------------------------------- gamelists
@@ -1371,9 +1406,75 @@ def pedido_para(sistema, jogo, candidatos=1, slots=('boxart',)):
         p['identity'] = {'kind': 'md5', 'value': jogo['md5']}
     if jogo['nome']:
         p['title'] = jogo['nome'][:500]
-    if jogo['regiao']:
-        p['preferred_region'] = jogo['regiao'][:64]
+    # Always a valid label (1.2.8): the API validates preferred_region
+    # against an exact list, so a lowercased, Portuguese or short-code
+    # gamelist <region> is mapped to the right label, and anything
+    # unknown (or missing) becomes World ('no preference').
+    p['preferred_region'] = _regiao_iiddb(jogo.get('regiao'))
     return p
+
+
+# iiDB preferred_region labels, exact case the API validates
+# (https://iisu.network/wiki/iidb-developers/fields-options — "Use
+# World when you have no preference"; aliases such as US, EU and JP
+# are also accepted). A gamelist <region> is free text — the Batocera
+# scraper writes it in any case, in Portuguese, or as a short code —
+# so the value is normalised before it is sent.
+REGIOES_IIDB = ('World', 'USA', 'Europe', 'Japan', 'Australia', 'Asia',
+                'Brazil', 'Canada', 'China', 'France', 'Germany',
+                'Hong Kong', 'Italy', 'Korea', 'Latin America', 'Mexico',
+                'Netherlands', 'New Zealand', 'Russia', 'Scandinavia',
+                'South Africa', 'Spain', 'Sweden', 'Taiwan',
+                'United Kingdom', 'Unknown')
+_REGIAO_ALIASES = {
+    'us': 'USA', 'eua': 'USA', 'estados unidos': 'USA',
+    'united states': 'USA', 'united states of america': 'USA',
+    'america': 'USA',
+    'eu': 'Europe', 'europa': 'Europe',
+    'jp': 'Japan', 'japao': 'Japan',
+    'br': 'Brazil', 'brasil': 'Brazil',
+    'wor': 'World',
+    'uk': 'United Kingdom', 'reino unido': 'United Kingdom',
+    'inglaterra': 'United Kingdom', 'great britain': 'United Kingdom',
+    'kr': 'Korea', 'coreia': 'Korea', 'coreia do sul': 'Korea',
+    'south korea': 'Korea',
+    'cn': 'China',
+    'ca': 'Canada',
+    'au': 'Australia',
+    'fr': 'France', 'franca': 'France',
+    'de': 'Germany', 'alemanha': 'Germany',
+    'it': 'Italy', 'italia': 'Italy',
+    'es': 'Spain', 'espanha': 'Spain',
+    'nl': 'Netherlands', 'holanda': 'Netherlands',
+    'paises baixos': 'Netherlands',
+    'mx': 'Mexico', 'mexico': 'Mexico',
+    'ru': 'Russia', 'russia': 'Russia',
+    'se': 'Sweden', 'suecia': 'Sweden',
+    'tw': 'Taiwan',
+    'nz': 'New Zealand', 'nova zelandia': 'New Zealand',
+    'za': 'South Africa', 'africa do sul': 'South Africa',
+    'hk': 'Hong Kong',
+    'latam': 'Latin America', 'america latina': 'Latin America',
+    'escandinavia': 'Scandinavia',
+    'desconhecido': 'Unknown', 'desconhecida': 'Unknown',
+}
+
+
+def _regiao_iiddb(regiao):
+    """The iiDB preferred_region for a gamelist <region> value (1.2.8):
+    the API rejects anything outside its label list with
+    invalid_request, so the value is matched case-insensitively (and
+    without accents) against the labels, then against the short-code
+    and Portuguese aliases; anything unknown, or no region at all,
+    becomes World, which the API never rejects."""
+    if not regiao:
+        return 'World'
+    chave = unicodedata.normalize('NFKD', str(regiao)).encode(
+        'ascii', 'ignore').decode('ascii').strip().lower()
+    for rotulo in REGIOES_IIDB:
+        if rotulo.lower() == chave:
+            return rotulo
+    return _REGIAO_ALIASES.get(chave, 'World')
 
 
 def sistemas_com_jogos():
@@ -2608,9 +2709,62 @@ def reiniciar(executar=None):
     this never returns; returns False when the restart failed (the
     caller then tells the user to reopen the app by hand)."""
     executar = executar or os.execv
+    if _GAMELISTS_ALTERADOS:
+        # Keep the pending ES restart across the re-exec (see
+        # _GAMELISTS_ALTERADOS above): the new process picks it up.
+        os.environ['COVERSWAP_GAMELISTS_ALTERADOS'] = json.dumps(
+            sorted(_GAMELISTS_ALTERADOS))
     try:
         executar(sys.executable,
                  [sys.executable, os.path.abspath(__file__)] + sys.argv[1:])
+    except Exception:
+        return False
+    return True
+
+
+def reiniciar_es_gamelist():
+    """Restarts EmulationStation so it picks up the gamelist fields
+    this run created or removed (1.2.8). Returns True when the restart
+    was scheduled, False when there was nothing to restart for (or
+    when it is skipped for testing).
+
+    ES is KILLED (SIGKILL), not asked to quit: on a clean exit it
+    rewrites gamelist.xml from the copy in its memory (Batocera ES:
+    SystemData::deleteSystems calls updateGamelist on exit, when
+    SaveGamelistsOnExit is on), and that copy does not have the new
+    fields — a clean restart would drop them again for every game
+    whose metadata changed in that session, which is exactly why
+    'Baixar Logos' looked like it never wrote to the gamelist. A
+    killed ES cannot rewrite anything, and its launcher
+    (S31emulationstation) starts it again, so the fresh ES reads the
+    edited gamelist.
+
+    The restart is scheduled a few seconds in the future, detached
+    (setsid, like the Tabs Port does): this app runs from inside ES,
+    so killing ES now would kill the app itself. Does nothing when ES
+    is not running — then there is nothing to preserve, and ES reads
+    the fields when it next starts. COVERSWAP_NO_RESTART=1 skips it
+    (tests)."""
+    if not _GAMELISTS_ALTERADOS:
+        return False
+    if os.environ.get('COVERSWAP_NO_RESTART') == '1':
+        return False
+    cmd = ("sleep 3; "
+           "if command -v pidof >/dev/null 2>&1; then "
+           "_pids=$(pidof emulationstation 2>/dev/null); else _pids=''; fi; "
+           "[ -n \"$_pids\" ] && kill -9 $_pids 2>/dev/null")
+    try:
+        if shutil.which('setsid'):
+            subprocess.Popen(['setsid', 'sh', '-c', cmd],
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             stdin=subprocess.DEVNULL)
+        else:
+            subprocess.Popen(['sh', '-c', cmd],
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             stdin=subprocess.DEVNULL,
+                             start_new_session=True)
     except Exception:
         return False
     return True
@@ -2673,6 +2827,9 @@ def modo_texto(args):
         if removidos:
             msg += '\n' + T['desfeito_criados'].format(n=removidos)
         print(msg)
+        if _GAMELISTS_ALTERADOS:
+            print(T['reinicio_es'])
+            reiniciar_es_gamelist()
         return
     chave = ler_chave()
     if not chave:
@@ -2697,6 +2854,9 @@ def modo_texto(args):
     print(T['resumo'].format(**cont))
     print(T['resumo2'].format(**cont))
     print(ARQ_RELATORIO)
+    if _GAMELISTS_ALTERADOS:
+        print(T['reinicio_es'])
+        reiniciar_es_gamelist()
 
 
 def ler_botoes_voltar(caminho=None):
@@ -4136,6 +4296,12 @@ def modo_tela(pg, migrou=False):
         escrever_relatorio(cont, linhas, True)
         topo = T['cancelado'] if parado else T['fim_sim']
         tela.mensagem([topo, T['resumo'].format(**cont), T['resumo2'].format(**cont), T['relatorio']])
+    if _GAMELISTS_ALTERADOS:
+        # Fields were created or removed in this session: restart ES
+        # (killed, so it cannot rewrite the gamelist on exit) so the
+        # change is picked up — see reiniciar_es_gamelist (1.2.8).
+        tela.mensagem([T['reinicio_es']])
+        reiniciar_es_gamelist()
     pg.quit()
 
 

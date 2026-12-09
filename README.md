@@ -14,7 +14,13 @@ using your own (optional) SteamGridDB key.
   field is written into that game's `gamelist.xml` entry — with `gamelist.xml`
   backed up first (`gamelist.xml.bak`) and only that field written. A game with
   neither a field nor a ROM path is skipped and listed in `relatorio.txt`.
-  Restart EmulationStation after the run so it picks the new fields up.
+  Since 1.2.8, when fields were created the app restarts EmulationStation
+  itself when you exit — by killing it, not by asking it to quit: on a
+  clean exit EmulationStation rewrites `gamelist.xml` from memory and
+  would drop the new fields again, which is why downloads of Logos,
+  Backgrounds, Screenshots and iiSU Box Arts looked like they never
+  wrote to the gamelist. The fresh EmulationStation reads the new
+  fields and shows the images.
 - Keeps the original covers in `images/.originais-coverswap/` of each system; the
   **Undo (restore the originals)** option puts them all back — and removes the
   files and gamelist fields created for games with no field (recorded in
@@ -264,6 +270,8 @@ says it couldn't check — that's normal.
 While swapping, the back button (B) stops the process (whatever was already swapped stays swapped). The app finds this button in EmulationStation's `es_input.cfg` file; on devices that don't have this file (like the Trimui Smart Pro with Knulli), set the button in **Settings > Back button**. With no button set, any button stops the process.
 At the end, restart EmulationStation (**Start > Quit > Restart EmulationStation**): it
 keeps the images in memory and only shows the new covers after restarting.
+When gamelist fields were created in the run, the app restarts it by
+itself when you exit instead (see above).
 
 From the computer, via SSH, it also works without a screen:
 
