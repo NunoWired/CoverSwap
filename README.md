@@ -16,7 +16,9 @@ using your own (optional) SteamGridDB key.
   neither a field nor a ROM path is skipped and listed in `relatorio.txt`.
   Restart EmulationStation after the run so it picks the new fields up.
 - Keeps the original covers in `images/.originais-coverswap/` of each system; the
-  **Undo (restore the originals)** option puts them all back.
+  **Undo (restore the originals)** option puts them all back — and removes the
+  files and gamelist fields created for games with no field (recorded in
+  `cache.json` when they were created, so only those are removed).
 - Pastes the system's frame (iiDB platform_border) over each cover and
   clips the cover to the frame's shape (the square corners don't stick out
   past the curve); the frame is downloaded once per system and kept in
@@ -162,7 +164,9 @@ Usage
   field nor a ROM path is skipped and listed in `relatorio.txt`. The
   originals are kept in
   `images/.originais-coverswap/`, so **Undo (restore the originals)** puts
-  them all back — except the icons, which Undo never touches.
+  them all back — except the icons, which Undo never touches. Files and
+  gamelist fields created for games with no field are removed by Undo too
+  (they were recorded in `cache.json` when they were created).
 - **Second source: SteamGridDB.** iiDB doesn't have every game, so the app
   can also fetch from SteamGridDB when iiDB has nothing for a game and type.
   In **Settings** you pick the **Primary source** (iiDB / SteamGridDB,
@@ -207,7 +211,7 @@ Usage
   the first one, and games with no cover yet are marked `(no cover)` in the
   game list. The frame and game image picks apply only to the covers (`boxart`).
 - **Simulate (preview only, no changes)**: shows in `relatorio.txt` what would be swapped, without swapping anything (covers only).
-- **Undo (restore the originals)**: puts all the original files back (covers, logos, backgrounds and screenshots; never the icons).
+- **Undo (restore the originals)**: puts all the original files back (covers, logos, backgrounds and screenshots; never the icons) and removes the files and gamelist fields created for games with no field (recorded in `cache.json` when they were created, so only those are removed; the removals are listed in `relatorio.txt`).
 - **Settings**: the app language (**Idioma / Language**: English or Português,
   default English), the **Back button** (press the button that goes back everywhere: menus,
   message screens, and to stop the download), **Frames** (On/Off), the
@@ -278,7 +282,7 @@ Files in `system/coverswap/`
 | `CoverSwap-thumb.png` | Rectangular cover (600x800) of the app, original kept here. |
 | `CoverSwap-thumb-quadrado.png` | Square cover (800x800) of the app, original kept here. |
 | `CoverSwap-marquee.png` | Logo (marquee) of the app, original kept here.        |
-| `cache.json`    | What was already downloaded, per image type, and the images chosen per game (deleted by Undo). It also keeps the SteamGridDB game id per game (`sgdb_id`), so the name search happens once. |
+| `cache.json`    | What was already downloaded, per image type, and the images chosen per game (deleted by Undo). It also keeps the SteamGridDB game id per game (`sgdb_id`), so the name search happens once, and the list of files and gamelist fields created for games with no field (`criados`), so Undo can remove them. |
 | `config.json`   | Language, back button, frames, chosen systems/frames, image sources (primary/secondary) and SteamGridDB filters. |
 | `molduras/`     | Downloaded frames, one per system (cache).                   |
 | `icones/`       | Downloaded icons, one folder per system, named after the game (kept by Undo). |

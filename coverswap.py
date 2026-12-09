@@ -352,6 +352,7 @@ TRADUCOES = {
         'resumo2': 'Não encontrados: {nao_achados}   Incertos: {incertos}   Erros: {erros}',
         'relatorio': 'Detalhes em relatorio.txt. Reinicie o EmulationStation para ver as capas novas.',
         'desfeito': 'Arquivos originais de volta: {n}',
+        'desfeito_criados': 'Arquivos e campos criados removidos: {n}',
         'cancelar_qualquer': 'Aperte qualquer botão para parar',
         'cancelado': 'Parado. O que já foi trocado continua trocado.',
         'aguarde_limite': 'Limite de pedidos do iiDB: aguardando {s} s...',
@@ -371,6 +372,8 @@ TRADUCOES = {
         'nao': 'Não, voltar',
         'rel_erro': 'ERRO',
         'rel_campo_criado': 'CAMPO CRIADO',
+        'rel_campo_removido': 'CAMPO REMOVIDO',
+        'rel_arquivo_removido': 'ARQUIVO REMOVIDO',
         'erro_gamelist': 'Não foi possível escrever no gamelist.xml. Nada foi alterado.',
         'rel_nao_achado': 'NÃO ACHADO',
         'rel_incerto': 'INCERTO',
@@ -523,6 +526,7 @@ TRADUCOES = {
         'resumo2': 'Not found: {nao_achados}   Uncertain: {incertos}   Errors: {erros}',
         'relatorio': 'Details in relatorio.txt. Restart EmulationStation to see the new covers.',
         'desfeito': 'Original files restored: {n}',
+        'desfeito_criados': 'Created files and fields removed: {n}',
         'cancelar_qualquer': 'Press any button to stop',
         'cancelado': 'Stopped. Covers already replaced stay replaced.',
         'aguarde_limite': 'iiDB request limit: waiting {s} s...',
@@ -542,6 +546,8 @@ TRADUCOES = {
         'nao': 'No, go back',
         'rel_erro': 'ERROR',
         'rel_campo_criado': 'FIELD ADDED',
+        'rel_campo_removido': 'FIELD REMOVED',
+        'rel_arquivo_removido': 'FILE REMOVED',
         'erro_gamelist': 'Could not write to gamelist.xml. Nothing was changed.',
         'rel_nao_achado': 'NOT FOUND',
         'rel_incerto': 'UNCERTAIN',
@@ -1226,6 +1232,71 @@ def _escrever_campo_gamelist(jogo, campo):
     return True
 
 
+def _remover_campo_gamelist(gamelist, rom, campo):
+    """Removes one media field from a game's <game> entry in its
+    gamelist.xml — the Undo of a field the app created for a game
+    with no field (1.2.7). The gamelist is backed up first
+    (gamelist.xml.bak, once per gamelist per run, the same rule as
+    the write side); only this game's entry is touched, and only
+    this field — the field's whole line goes away when it sits alone
+    on its line, otherwise only the element itself. Returns True
+    when the field was there and is now gone, None when there is
+    nothing to remove (the gamelist, the game entry, or the field is
+    already gone), and False when the field could not be removed (a
+    malformed gamelist or a write error): then nothing is changed,
+    and the original text is written back on a failed write."""
+    if not gamelist or not rom or not os.path.isfile(gamelist):
+        return None
+    try:
+        with open(gamelist, encoding='utf-8') as f:
+            texto = f.read()
+        ET.fromstring(texto)  # well-formedness: a broken file is never touched
+    except (OSError, ValueError, ET.ParseError):
+        return False
+    alvo = None
+    for m in re.finditer(r'<game>.*?</game>', texto, re.DOTALL):
+        bloco = m.group(0)
+        mp = re.search(r'<path>(.*?)</path>', bloco, re.DOTALL)
+        if mp is None:
+            continue
+        caminho = html.unescape(mp.group(1)).strip()
+        if caminho == rom.strip() or os.path.normpath(caminho) == os.path.normpath(rom.strip()):
+            alvo = m
+            break
+    if alvo is None:
+        return None
+    bloco = alvo.group(0)
+    mc = re.search(r'<%s>(.*?)</%s>|<%s\s*/>' % (campo, campo, campo),
+                   bloco, re.DOTALL)
+    if mc is None:
+        return None  # field already gone: nothing to remove
+    inicio_linha = bloco.rfind('\n', 0, mc.start()) + 1
+    if bloco[inicio_linha:mc.start()].strip() == '':
+        # the field sits alone on its line: take the whole line
+        inicio = inicio_linha
+        fim = mc.end()
+        if fim < len(bloco) and bloco[fim] == '\n':
+            fim += 1
+    else:
+        inicio, fim = mc.start(), mc.end()
+    novo_bloco = bloco[:inicio] + bloco[fim:]
+    novo_texto = texto[:alvo.start()] + novo_bloco + texto[alvo.end():]
+    try:
+        if gamelist not in _GAMELISTS_COM_BACKUP:
+            shutil.copy2(gamelist, gamelist + '.bak')
+            _GAMELISTS_COM_BACKUP.add(gamelist)
+        with open(gamelist, 'w', encoding='utf-8') as f:
+            f.write(novo_texto)
+    except OSError:
+        try:
+            with open(gamelist, 'w', encoding='utf-8') as f:
+                f.write(texto)
+        except OSError:
+            pass
+        return False
+    return True
+
+
 # Gamelists already backed up in this run (see
 # _escrever_campo_gamelist): one backup per file per run.
 _GAMELISTS_COM_BACKUP = set()
@@ -1494,19 +1565,74 @@ def guardar_original(caminho):
 
 
 def desfazer():
-    n = 0
-    if not os.path.isdir(ROMS):
-        return n
-    for raiz, pastas, arquivos in os.walk(ROMS):
-        if os.path.basename(raiz) != ORIGINAIS:
-            continue
-        for a in arquivos:
-            shutil.copy2(os.path.join(raiz, a), os.path.join(os.path.dirname(raiz), a))
-            n += 1
-        shutil.rmtree(raiz)
+    """Restores the original files (images/.originais-coverswap/)
+    and removes the files and gamelist fields the app created for
+    games with no field (1.2.7, recorded in cache.json 'criados').
+    Icons are never touched. Returns (restaurados, removidos):
+    restored original files, and created file/field pairs removed —
+    a pair counts when its file and/or its field was actually
+    removed. A missing gamelist, a game entry that is gone, or a
+    file that is already gone is skipped without error, and the rest
+    still runs; a field that cannot be removed (malformed gamelist
+    or write error) is logged, its file is left alone, and the rest
+    still runs. The removals are written to relatorio.txt (CAMPO
+    REMOVIDO / ARQUIVO REMOVIDO). The gamelist is backed up before
+    the first removal in each file (gamelist.xml.bak, once per
+    gamelist per run). cache.json is deleted at the end, like
+    before, so a second Undo has nothing left to remove."""
+    restaurados = 0
+    removidos = 0
+    linhas = []
+    if os.path.isdir(ROMS):
+        for raiz, pastas, arquivos in os.walk(ROMS):
+            if os.path.basename(raiz) != ORIGINAIS:
+                continue
+            for a in arquivos:
+                shutil.copy2(os.path.join(raiz, a), os.path.join(os.path.dirname(raiz), a))
+                restaurados += 1
+            shutil.rmtree(raiz)
+    cache = ler_cache()
+    criados = cache.get('criados')
+    if isinstance(criados, list):
+        for reg in criados:
+            if not isinstance(reg, dict):
+                continue
+            sistema = reg.get('sistema') or ''
+            nome = reg.get('jogo') or reg.get('md5') or '?'
+            campo = reg.get('campo')
+            gamelist = reg.get('gamelist')
+            rom = reg.get('rom')
+            arquivo = reg.get('arquivo')
+            tirou_alguma = False
+            if campo and gamelist and rom:
+                estado = _remover_campo_gamelist(gamelist, rom, campo)
+                if estado is True:
+                    linhas.append(f"{T['rel_campo_removido']}  {sistema}  {nome}  ({campo})")
+                    tirou_alguma = True
+                elif estado is False:
+                    linhas.append(f"{T['rel_erro']}  {sistema}  {nome}: {T['erro_gamelist']}")
+                    continue
+            if arquivo and os.path.isfile(arquivo):
+                try:
+                    os.remove(arquivo)
+                except OSError as e:
+                    linhas.append(f"{T['rel_erro']}  {sistema}  {nome}: {e}")
+                    continue
+                linhas.append(f"{T['rel_arquivo_removido']}  {sistema}  {nome}  ({campo})")
+                tirou_alguma = True
+            if tirou_alguma:
+                removidos += 1
+    if linhas:
+        try:
+            with open(ARQ_RELATORIO, 'a', encoding='utf-8') as f:
+                f.write(f"CoverSwap {VERSAO} - {time.strftime('%Y-%m-%d %H:%M')} "
+                        f"({T['desfazer']})\n")
+                f.write('\n'.join(sorted(linhas)) + '\n')
+        except OSError:
+            pass
     if os.path.exists(ARQ_CACHE):
         os.remove(ARQ_CACHE)
-    return n
+    return restaurados, removidos
 
 
 # ---------------------------------------------------------------- main job
@@ -1522,6 +1648,28 @@ def gravar_cache(cache):
     with open(ARQ_CACHE + '.novo', 'w', encoding='utf-8') as f:
         json.dump(cache, f, ensure_ascii=False)
     os.replace(ARQ_CACHE + '.novo', ARQ_CACHE)
+
+
+def _registrar_criado(cache, sistema, jogo, campo, arquivo):
+    """Records a file+field the app created for a game with no field
+    (1.2.7), in cache.json under 'criados', so Undo can remove them
+    later: {sistema, jogo, md5, rom, campo, arquivo, gamelist}. Only
+    recorded creations are ever removed by Undo — a file or field
+    that was already there is never touched. The record is written
+    together with the rest of the cache at the end of the run (or
+    batch); an interrupted run may lose it, like any other cache
+    update. Icons are never recorded: they have no gamelist field."""
+    criados = cache.get('criados')
+    if not isinstance(criados, list):
+        criados = cache['criados'] = []
+    if any(isinstance(r, dict) and r.get('arquivo') == arquivo
+           and r.get('campo') == campo for r in criados):
+        return
+    criados.append({'sistema': sistema,
+                    'jogo': jogo.get('nome') or jogo.get('md5'),
+                    'md5': jogo.get('md5'), 'rom': jogo.get('rom'),
+                    'campo': campo, 'arquivo': arquivo,
+                    'gamelist': jogo.get('gamelist')})
 
 
 def buscar_molduras(api, sistemas, cache, simular, linhas):
@@ -1809,6 +1957,11 @@ def processar(api, simular, progresso, parar, sgdb=None):
                     linhas.append(f"{T['rel_campo_criado']}  {sistema}  {jogo['nome']}  (thumbnail)")
                 guardar_original(jogo['capa'])
                 gravar_capa(dados, jogo['capa'], arte['url'], superficies.get(sistema))
+                if 'capa' in jogo.get('campos_novos', ()):
+                    # Record the file+field this run created, so
+                    # Undo can remove them later (there was no
+                    # original to restore).
+                    _registrar_criado(cache, sistema, jogo, 'thumbnail', jogo['capa'])
                 cont['trocadas'] += 1
                 novo = {'status': 'matched', 'arte': marca, 'moldura': marca_moldura,
                         'capa_tipo': capa_tipo_esperado}
@@ -2090,6 +2243,11 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
                 gravar_capa(dados, alvo, arte['url'],
                             moldura=superficies.get(sistema) if com_moldura else None,
                             lado_max=1920 if tipo == 'background' else LADO_MAX)
+                if chave_campo in jogo.get('campos_novos', ()):
+                    # Record the file+field this run created, so
+                    # Undo can remove them later (there was no
+                    # original to restore).
+                    _registrar_criado(cache, sistema, jogo, campo, alvo)
                 cont['trocadas'] += 1
                 _guardar_tipo(cache, chave, tipo, marca,
                               capa_tipo='iisu_boxart' if tipo == 'iisu_boxart' else None)
@@ -2510,7 +2668,11 @@ def atualizar(tela):
 # ---------------------------------------------------------------- text mode (SSH)
 def modo_texto(args):
     if '--desfazer' in args:
-        print(T['desfeito'].format(n=desfazer()))
+        restaurados, removidos = desfazer()
+        msg = T['desfeito'].format(n=restaurados)
+        if removidos:
+            msg += '\n' + T['desfeito_criados'].format(n=removidos)
+        print(msg)
         return
     chave = ler_chave()
     if not chave:
@@ -3728,6 +3890,11 @@ def escolher_imagem(tela):
             except Exception as e:  # noqa: BLE001
                 tela.mensagem([f"{T['rel_erro']}  {e}"])
                 continue
+            if 'capa' in jogo.get('campos_novos', ()):
+                # Record the file+field this run created, so Undo
+                # can remove them later (there was no original to
+                # restore).
+                _registrar_criado(cache2, sistema, jogo, 'thumbnail', jogo['capa'])
             marca_moldura = marcas.get(sistema) if superficies.get(sistema) is not None else None
             entrada = {'status': 'matched', 'arte': marca,
                        'moldura': marca_moldura, 'imagem': marca,
@@ -3925,7 +4092,11 @@ def modo_tela(pg, migrou=False):
             configuracoes(tela)
             continue
         if escolha == 3:
-            tela.mensagem([T['desfeito'].format(n=desfazer())])
+            restaurados, removidos = desfazer()
+            linhas_msg = [T['desfeito'].format(n=restaurados)]
+            if removidos:
+                linhas_msg.append(T['desfeito_criados'].format(n=removidos))
+            tela.mensagem(linhas_msg)
             continue
         if escolha == 1:
             escolher(tela)
