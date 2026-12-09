@@ -8,10 +8,17 @@ using your own (optional) SteamGridDB key.
 
 - Identifies each game by the `<md5>` the Batocera scraper already wrote in `gamelist.xml`
   (and by name, when the hash is unknown).
-- Writes the new cover over the same `<thumbnail>` file, with the same name and format:
-  `gamelist.xml` is not changed.
+- Writes the new cover over the same `<thumbnail>` file, with the same name and format.
+  Since 1.2.7, a game with no `<thumbnail>` field gets one: the cover goes to the
+  file the Batocera/Knulli scraper would use (`images/<rom>-thumb.png`), and the
+  field is written into that game's `gamelist.xml` entry — with `gamelist.xml`
+  backed up first (`gamelist.xml.bak`) and only that field written. A game with
+  neither a field nor a ROM path is skipped and listed in `relatorio.txt`.
+  Restart EmulationStation after the run so it picks the new fields up.
 - Keeps the original covers in `images/.originais-coverswap/` of each system; the
-  **Undo (restore the originals)** option puts them all back.
+  **Undo (restore the originals)** option puts them all back — and removes the
+  files and gamelist fields created for games with no field (recorded in
+  `cache.json` when they were created, so only those are removed).
 - Pastes the system's frame (iiDB platform_border) over each cover and
   clips the cover to the frame's shape (the square corners don't stick out
   past the curve); the frame is downloaded once per system and kept in
@@ -23,9 +30,11 @@ using your own (optional) SteamGridDB key.
   file), Backgrounds (`background`, banner first and hero as a fallback, over
   the `<fanart>` file), Screenshots (`screenshot`, over the `<image>` file) and
   Icons (`icon`, saved to `icones/<system>/`, named after the game, for future
-  theme work — Undo never touches them). Only files that already exist are
-  replaced: a game without the field (or without the file) is skipped and
-  listed in `relatorio.txt`, and `gamelist.xml` is never edited.
+  theme work — Undo never touches them). A game with no field is downloaded
+  too when it has a ROM path (since 1.2.7): the file goes to the path the
+  Batocera/Knulli scraper would use, and the field is written into that
+  game's `gamelist.xml` entry (with a backup first); a game with neither a
+  field nor a ROM path is skipped and listed in `relatorio.txt`.
 - Remembers what it already downloaded (`cache.json`), per image type: running it again only fetches what changed.
 - Games iiDB doesn't know, or that it isn't sure which they are, keep their current
   cover and show up in `relatorio.txt`.
@@ -145,11 +154,19 @@ Usage
   | Screenshots | `screenshot` | `<image>` |
   | Icons | `icon` | — (saved to `icones/<system>/`, named after the game) |
 
-  Only files that already exist are replaced, with the same name and format;
-  a game without the field (or without the file) is skipped and listed in
-  `relatorio.txt`. `gamelist.xml` is never edited. The originals are kept in
+  Files are replaced with the same name and format; a game with no field is
+  downloaded too when it has a ROM path (since 1.2.7): the file goes to the
+  path the Batocera/Knulli scraper would use (`images/<rom>-thumb.png` for
+  covers, `-marquee.png` for logos, `-fanart.png` for backgrounds,
+  `-image.png` for screenshots), and the field is written into that game's
+  `gamelist.xml` entry — with `gamelist.xml` backed up first
+  (`gamelist.xml.bak`) and only that field written. A game with neither a
+  field nor a ROM path is skipped and listed in `relatorio.txt`. The
+  originals are kept in
   `images/.originais-coverswap/`, so **Undo (restore the originals)** puts
-  them all back — except the icons, which Undo never touches.
+  them all back — except the icons, which Undo never touches. Files and
+  gamelist fields created for games with no field are removed by Undo too
+  (they were recorded in `cache.json` when they were created).
 - **Second source: SteamGridDB.** iiDB doesn't have every game, so the app
   can also fetch from SteamGridDB when iiDB has nothing for a game and type.
   In **Settings** you pick the **Primary source** (iiDB / SteamGridDB,
@@ -160,14 +177,16 @@ Usage
   happens once). Mapping: grids → covers (with the frame on top, like iiDB
   covers), heroes → backgrounds, logos → marquee, icons → `icones/<system>/`.
   Screenshots stay iiDB-only: SteamGridDB has none. `relatorio.txt` notes
-  the source of each image (iiDB / SteamGridDB). The same rule applies:
-  only files that already exist are replaced, `gamelist.xml` is never
-  edited. The SteamGridDB key is free (create one on the site, account
+  the source of each image (iiDB / SteamGridDB). The same rule applies: a
+  game with no field is downloaded too when it has a ROM path, with the
+  field written into `gamelist.xml` (with a backup first). The SteamGridDB
+  key is free (create one on the site, account
   preferences page) and goes in `key-steamgriddb.txt` next to
   `coverswap.py` — the installer asks for it (optional) and tests it, and
   the first-run assistant mentions it. **Settings > SteamGridDB** has the
-  filters, all with safe defaults: cover size (600x900 rectangular, or
-  512x512 / 1024x1024 square), style (All / Alternate / Blurred / Material /
+  filters, all with safe defaults: cover size (600x900 rectangular, 512x512
+  or 1024x1024 square, or 512x512 + 1024x1024 — both square sizes at once,
+  in a single request), style (All / Alternate / Blurred / Material /
   No logo / White logo — the style applies to covers and backgrounds; logos
   and icons have their own style sets), file type (All / PNG / JPG / WebP)
   and tags (Humor off, Adult content off, Untagged on). Animated art and
@@ -178,7 +197,8 @@ Usage
   downloaded instead of freezing.
 - **Choose**: the pickers — **Choose systems** (which systems to process right
   now, A checks/unchecks, B goes back saving; with nothing checked, all systems
-  are processed, as before), **Choose frame** (for a system, shows the frames
+  are processed, as before; **Mark all** and **Unmark all** lines at the end of
+  the list check or uncheck every system at once), **Choose frame** (for a system, shows the frames
   iiDB has for it, one at a time; with no choice, the recommended frame
   applies — after choosing, run **Download images > Covers** to apply it) and
   **Choose game image** (for a system, shows its games; for a game, shows the
@@ -187,9 +207,11 @@ Usage
   Settings > Primary/Secondary source) — each one with its source; the image
   is applied on the spot, with the system's frame on top when frames are on,
   and saved in `cache.json`; **Download images > Covers** then uses the chosen
-  image). The frame and game image picks apply only to the covers (`boxart`).
+  image). Going back to a list lands on the item you just picked, instead of
+  the first one, and games with no cover yet are marked `(no cover)` in the
+  game list. The frame and game image picks apply only to the covers (`boxart`).
 - **Simulate (preview only, no changes)**: shows in `relatorio.txt` what would be swapped, without swapping anything (covers only).
-- **Undo (restore the originals)**: puts all the original files back (covers, logos, backgrounds and screenshots; never the icons).
+- **Undo (restore the originals)**: puts all the original files back (covers, logos, backgrounds and screenshots; never the icons) and removes the files and gamelist fields created for games with no field (recorded in `cache.json` when they were created, so only those are removed; the removals are listed in `relatorio.txt`).
 - **Settings**: the app language (**Idioma / Language**: English or Português,
   default English), the **Back button** (press the button that goes back everywhere: menus,
   message screens, and to stop the download), **Frames** (On/Off), the
@@ -260,7 +282,7 @@ Files in `system/coverswap/`
 | `CoverSwap-thumb.png` | Rectangular cover (600x800) of the app, original kept here. |
 | `CoverSwap-thumb-quadrado.png` | Square cover (800x800) of the app, original kept here. |
 | `CoverSwap-marquee.png` | Logo (marquee) of the app, original kept here.        |
-| `cache.json`    | What was already downloaded, per image type, and the images chosen per game (deleted by Undo). It also keeps the SteamGridDB game id per game (`sgdb_id`), so the name search happens once. |
+| `cache.json`    | What was already downloaded, per image type, and the images chosen per game (deleted by Undo). It also keeps the SteamGridDB game id per game (`sgdb_id`), so the name search happens once, and the list of files and gamelist fields created for games with no field (`criados`), so Undo can remove them. |
 | `config.json`   | Language, back button, frames, chosen systems/frames, image sources (primary/secondary) and SteamGridDB filters. |
 | `molduras/`     | Downloaded frames, one per system (cache).                   |
 | `icones/`       | Downloaded icons, one folder per system, named after the game (kept by Undo). |
