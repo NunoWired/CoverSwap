@@ -8,7 +8,7 @@ CoverSwap
 ![Platform](https://img.shields.io/badge/platform-Batocera%20%7C%20Knulli-orange)
 ![Last commit](https://img.shields.io/github/last-commit/NunoWired/CoverSwap)
 
-Version 1.2.10
+Version 1.2.11
 
 App by NunoWired.
 
@@ -187,9 +187,9 @@ button (A) picks the option and the back button (B) goes back or exits.
 
 - **Download images**: one option per image type (see the table above).
   Files are replaced with the same name and format, and the originals are
-  kept in `images/.originais-coverswap/`, so **Undo (restore the
-  originals)** puts them all back — except the icons, which Undo never
-  touches. Games with no image field yet follow the rule in "Games with
+  kept in `images/.originais-coverswap/`, so **Undo swaps (restore
+  previous covers)** puts them all back — except the icons, which
+  Undo swaps never touches. Games with no image field yet follow the rule in "Games with
   no image yet" above.
 - **Choose**: the pickers.
   - **Choose systems**: which systems to process right now. A
@@ -212,12 +212,12 @@ button (A) picks the option and the back button (B) goes back or exits.
   (`boxart`).
 - **Simulate (preview only, no changes)**: shows in `relatorio.txt` what
   would be swapped, without swapping anything (covers only).
-- **Undo (restore the originals)**: puts all the original files back
+- **Undo swaps (restore previous covers)**: puts all the original files back
   (covers, logos, backgrounds and screenshots; never the icons) and
   removes the files and gamelist fields created for games with no field
   (recorded in `cache.json` when they were created, so only those are
   removed; the removals are listed in `relatorio.txt`).
-- **Resize covers (512px)**: shrinks every `*-thumb.png` cover larger
+- **Shrink cover size (512px)**: shrinks every `*-thumb.png` cover larger
   than 512px down to 512px, same name and PNG format. Downloaded covers
   arrive at 1000x1000, and on a weak handheld EmulationStation decodes
   each one as it scrolls into view, which makes browsing the game grid
@@ -230,7 +230,8 @@ button (A) picks the option and the back button (B) goes back or exits.
   shrank and the size before and after. It needs PIL (Pillow) on the
   device; without it, it says so and changes nothing. `gamelist.xml`
   and the other image types (logos, backgrounds, screenshots) are never
-  touched, and **Undo** does not restore these originals. Restart
+  touched, and **Undo swaps** does not restore these originals (the
+  shrink confirmation screen says so too). Restart
   EmulationStation afterwards to feel the effect.
 - **Settings**: the app language (**Idioma / Language**: English or
   Português, default English), the **Back button** (press the button that
