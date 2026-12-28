@@ -65,20 +65,34 @@ How it works
     iiDB images) shown for CoverSwap itself in Tools; the choice is
     saved in config.json and applied at once (the marquee is kept
     too). The image masters live next to coverswap.py.
-  - Resizing: main menu > Reduzir tamanho das capas shrinks every *-thumb.png
-    cover larger than 512px down to 512px (same name, same PNG
-    format), so browsing the game grid does not stutter on weak
+  - Resizing: main menu > Aplicar > Reduzir tamanho das capas shrinks
+    every *-thumb.png cover larger than 512px down to 512px (same name,
+    same PNG format), so browsing the game grid does not stutter on weak
     handhelds while EmulationStation decodes 1000x1000 covers on
     demand. Originals are kept in system/covers-backup/<system>/
     (never overwritten), free space is checked before anything is
     touched, and running it again only shrinks what is new. It
     needs PIL (Pillow); without it, it says so and changes nothing.
-    gamelist.xml and the other image types are never touched.
-  - Updating: main menu > Atualizar CoverSwap checks the latest GitHub
-    release (numbered versions, vX.Y.Z); when there is a newer one it
-    downloads the release, replaces coverswap.py and the tools files
-    (never the key, settings, cache, frames, originals or gamelist.xml)
-    and restarts the app. The current version shows under the title.
+    gamelist.xml and the other image types are never touched. The
+    way back is Aplicar > Restaurar tamanho original das capas
+    (1.2.12): a kept original goes back over its cover only while
+    that cover is still shrunk (never over re-downloaded art), and
+    restoring consumes the kept copy.
+  - Framing: main menu > Aplicar > Emoldurar capas pastes the system's
+    frame (rounded corners included) onto a cover already on the
+    device — one game cover, every cover of a system, or a loose
+    .jpg/.png file picked in a folder browser, choosing which system's
+    frame to use. Same composition, name and format as a download
+    (.jpg corners come out black, .png keeps them transparent); the
+    original is backed up first, so Undo restores it. Covers the app
+    already framed are skipped in the whole-system run and warned
+    about in the single ones.
+  - Updating: Configurações > Atualizar CoverSwap checks the latest
+    GitHub release (numbered versions, vX.Y.Z); when there is a newer
+    one it downloads the release, replaces coverswap.py and the tools
+    files (never the key, settings, cache, frames, originals or
+    gamelist.xml) and restarts the app. The current version shows
+    under the title on the main menu.
   - Screen: dark Apple-style — near-black background, compact title
     with a green subtitle (main menu only), rounded menu cards (the
     selected one in blue), simple icons, and the cover of the game
@@ -120,7 +134,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.11'
+VERSAO = '1.2.12'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -136,7 +150,7 @@ AGENTE = f'CoverSwap/{VERSAO}'
 LOTE = 25                 # most lookups per batch (API limit)
 PAUSA = 0.3               # seconds between batches, to stay well under the limits
 LADO_MAX = 1000           # covers larger than this (pixels) are scaled down
-LADO_CAPA_REDUZIDA = 512  # main menu > Reduzir tamanho das capas: shrink to this
+LADO_CAPA_REDUZIDA = 512  # Aplicar > Reduzir tamanho das capas: shrink to this
 ORIGINAIS = '.originais-coverswap'
 # The CoverSwap image shown for the app itself in Tools: the
 # rectangular cover (600x800, the default) or the square one (800x800,
@@ -373,7 +387,7 @@ TRADUCOES = {
         'reduzir_capas': 'Reduzir tamanho das capas (512px)',
         'reduzir_confirma1': 'Reduzir o tamanho das capas maiores que 512px?',
         'reduzir_confirma2': 'As originais ficam guardadas em system/covers-backup/.',
-        'reduzir_confirma3': 'O "Desfazer trocas" não restaura estas originais.',
+        'reduzir_confirma3': 'O "Desfazer trocas" não restaura estas originais. Para voltar, use Aplicar > Restaurar tamanho original das capas.',
         'reduzir_sim': 'Sim, reduzir',
         'reduzir_lendo': 'Procurando capas...',
         'reduzir_sem_pil': 'Este aparelho não tem a biblioteca de imagem (PIL) que a redução usa. Nada foi alterado.',
@@ -383,6 +397,44 @@ TRADUCOES = {
         'reduzir_erros': 'Erros: {n}',
         'reduzir_backup': 'Originais em system/covers-backup/. Reinicie o EmulationStation para sentir o efeito.',
         'reduzir_cancelado': 'Parado. As capas já reduzidas continuam reduzidas.',
+        'aplicar': 'Aplicar',
+        'aplicar_ajuda': 'Ações nas capas que já estão no aparelho',
+        'restaurar_capas': 'Restaurar tamanho original das capas',
+        'restaurar_confirma': 'Restaurar o tamanho original das capas reduzidas?',
+        'restaurar_contagem': 'Serão restauradas: {n} ({mb} MB). Puladas: {grandes} já maiores que 512px, {sem} sem capa atual.',
+        'restaurar_aviso': 'Cada capa restaurada consome a cópia guardada em system/covers-backup/.',
+        'restaurar_sim': 'Sim, restaurar',
+        'restaurar_lendo': 'Procurando cópias guardadas...',
+        'restaurar_sem_pil': 'Este aparelho não tem a biblioteca de imagem (PIL) que a restauração usa. Nada foi alterado.',
+        'restaurar_nenhuma': 'Nenhuma cópia guardada em system/covers-backup/. Nada para restaurar.',
+        'restaurar_nada': 'Nada para restaurar: {grandes} capas já maiores que 512px, {sem} sem capa atual.',
+        'restaurar_resumo': 'Capas restauradas: {n}   Puladas: {puladas}   Erros: {erros}',
+        'restaurar_cancelado': 'Parado. As capas já restauradas continuam restauradas.',
+        'restaurar_reiniciar': 'Reinicie o EmulationStation para ver as capas no tamanho original.',
+        'emoldurar_capas': 'Emoldurar capas',
+        'emoldurar_ajuda': 'Cola a moldura do sistema numa capa que já está no aparelho',
+        'emoldurar_um_jogo': 'Capa de um jogo',
+        'emoldurar_sistema_opcao': 'Todas as capas de um sistema',
+        'emoldurar_arquivo_opcao': 'Um arquivo de imagem',
+        'emoldurar_confirma_jogo': 'Emoldurar a capa de {jogo} com a moldura de {sistema}?',
+        'emoldurar_confirma_arquivo': 'Emoldurar {arquivo} com a moldura de {sistema}?',
+        'emoldurar_original_guardado': 'A imagem original fica guardada; o "Desfazer trocas" restaura.',
+        'emoldurar_ja_tem': 'Esta capa já tem a moldura aplicada pelo CoverSwap. Emoldurar de novo cola uma segunda moldura por cima.',
+        'emoldurar_sim': 'Sim, emoldurar',
+        'emoldurar_sem_capa_arquivo': 'Este jogo ainda não tem arquivo de capa. Baixe a capa primeiro ou envie uma para o aparelho.',
+        'emoldurar_sem_moldura': 'Nenhuma moldura disponível para {sistema}. Nada foi alterado.',
+        'emoldurar_ok': 'Capa emoldurada: {jogo}. Reinicie o EmulationStation para ver.',
+        'emoldurar_ok_arquivo': 'Imagem emoldurada: {arquivo}.',
+        'emoldurar_sistema_confirma': 'Emoldurar as capas de {sistema}?',
+        'emoldurar_sistema_contagem': 'Serão emolduradas: {n}. Puladas: {ja} já emolduradas, {sem} sem arquivo de capa.',
+        'emoldurar_sistema_aviso': 'Capas emolduradas fora do CoverSwap não são reconhecidas e ganhariam uma segunda moldura.',
+        'emoldurar_nenhuma': 'Nenhuma capa para emoldurar em {sistema}: {ja} já emolduradas, {sem} sem arquivo de capa.',
+        'emoldurar_resumo': 'Capas emolduradas: {n}   Puladas: {puladas}   Erros: {erros}',
+        'emoldurar_cancelado': 'Parado. As capas já emolduradas continuam emolduradas.',
+        'emoldurar_reiniciar': 'Reinicie o EmulationStation para ver as capas emolduradas.',
+        'emoldurar_pasta': 'Escolha a imagem (pastas primeiro):',
+        'emoldurar_pasta_vazia': 'Nenhuma pasta ou imagem (.jpg/.png) aqui.',
+        'rel_emoldurada': 'EMOLDURADA',
         'cancelar_qualquer': 'Aperte qualquer botão para parar',
         'cancelado': 'Parado. O que já foi trocado continua trocado.',
         'aguarde_limite': 'Limite de pedidos do iiDB: aguardando {s} s...',
@@ -561,7 +613,7 @@ TRADUCOES = {
         'reduzir_capas': 'Shrink cover size (512px)',
         'reduzir_confirma1': 'Shrink covers larger than 512px?',
         'reduzir_confirma2': 'The originals are kept in system/covers-backup/.',
-        'reduzir_confirma3': '"Undo swaps" does not restore these originals.',
+        'reduzir_confirma3': '"Undo swaps" does not restore these originals. To go back, use Apply > Restore original cover size.',
         'reduzir_sim': 'Yes, shrink',
         'reduzir_lendo': 'Looking for covers...',
         'reduzir_sem_pil': 'This device does not have the image library (PIL) the resize needs. Nothing was changed.',
@@ -571,6 +623,44 @@ TRADUCOES = {
         'reduzir_erros': 'Errors: {n}',
         'reduzir_backup': 'Originals in system/covers-backup/. Restart EmulationStation to feel the effect.',
         'reduzir_cancelado': 'Stopped. Covers already resized stay resized.',
+        'aplicar': 'Apply',
+        'aplicar_ajuda': 'Actions on covers already on the device',
+        'restaurar_capas': 'Restore original cover size',
+        'restaurar_confirma': 'Restore the original size of the shrunk covers?',
+        'restaurar_contagem': 'Will be restored: {n} ({mb} MB). Skipped: {grandes} already larger than 512px, {sem} with no current cover.',
+        'restaurar_aviso': 'Each restored cover consumes the copy kept in system/covers-backup/.',
+        'restaurar_sim': 'Yes, restore',
+        'restaurar_lendo': 'Looking for kept originals...',
+        'restaurar_sem_pil': 'This device does not have the image library (PIL) the restore needs. Nothing was changed.',
+        'restaurar_nenhuma': 'No kept originals in system/covers-backup/. Nothing to restore.',
+        'restaurar_nada': 'Nothing to restore: {grandes} covers already larger than 512px, {sem} with no current cover.',
+        'restaurar_resumo': 'Restored covers: {n}   Skipped: {puladas}   Errors: {erros}',
+        'restaurar_cancelado': 'Stopped. Covers already restored stay restored.',
+        'restaurar_reiniciar': 'Restart EmulationStation to see the covers at their original size.',
+        'emoldurar_capas': 'Apply frame to covers',
+        'emoldurar_ajuda': 'Pastes the system frame onto a cover already on the device',
+        'emoldurar_um_jogo': 'One game cover',
+        'emoldurar_sistema_opcao': 'All covers of a system',
+        'emoldurar_arquivo_opcao': 'An image file',
+        'emoldurar_confirma_jogo': 'Apply the {sistema} frame to the cover of {jogo}?',
+        'emoldurar_confirma_arquivo': 'Apply the {sistema} frame to {arquivo}?',
+        'emoldurar_original_guardado': 'The original image is kept safe; "Undo swaps" restores it.',
+        'emoldurar_ja_tem': 'This cover already has the frame applied by CoverSwap. Framing again pastes a second frame on top.',
+        'emoldurar_sim': 'Yes, apply frame',
+        'emoldurar_sem_capa_arquivo': 'This game has no cover file yet. Download its cover first or copy one to the device.',
+        'emoldurar_sem_moldura': 'No frame available for {sistema}. Nothing was changed.',
+        'emoldurar_ok': 'Framed cover: {jogo}. Restart EmulationStation to see it.',
+        'emoldurar_ok_arquivo': 'Framed image: {arquivo}.',
+        'emoldurar_sistema_confirma': 'Apply the frame to the covers of {sistema}?',
+        'emoldurar_sistema_contagem': 'Will be framed: {n}. Skipped: {ja} already framed, {sem} with no cover file.',
+        'emoldurar_sistema_aviso': 'Covers framed outside CoverSwap are not recognized and would get a second frame.',
+        'emoldurar_nenhuma': 'No cover to frame in {sistema}: {ja} already framed, {sem} with no cover file.',
+        'emoldurar_resumo': 'Framed covers: {n}   Skipped: {puladas}   Errors: {erros}',
+        'emoldurar_cancelado': 'Stopped. Covers already framed stay framed.',
+        'emoldurar_reiniciar': 'Restart EmulationStation to see the framed covers.',
+        'emoldurar_pasta': 'Pick the image (folders first):',
+        'emoldurar_pasta_vazia': 'No folder or image (.jpg/.png) here.',
+        'rel_emoldurada': 'FRAMED',
         'cancelar_qualquer': 'Press any button to stop',
         'cancelado': 'Stopped. Covers already replaced stay replaced.',
         'aguarde_limite': 'iiDB request limit: waiting {s} s...',
@@ -1892,6 +1982,360 @@ def reduzir_capas(progresso=None, parar=None, roms=None, backup=None):
     return cont
 
 
+def _listar_backup_capas(backup=None, roms=None):
+    """[(system, backup path, current cover path)] of every original
+    the resize kept: system/covers-backup/<system>/*-thumb.png, whose
+    current cover lives in roms/<system>/images/ with the same name."""
+    backup = backup or _pasta_backup_capas(roms)
+    arquivos = []
+    try:
+        sistemas = sorted(os.listdir(backup))
+    except OSError:
+        return arquivos
+    for sistema in sistemas:
+        pasta = os.path.join(backup, sistema)
+        try:
+            nomes = sorted(os.listdir(pasta))
+        except OSError:
+            continue
+        for nome in nomes:
+            if nome.endswith('-thumb.png'):
+                caminho = os.path.join(pasta, nome)
+                if os.path.isfile(caminho):
+                    atual = os.path.join(roms or ROMS, sistema, 'images', nome)
+                    arquivos.append((sistema, caminho, atual))
+    return arquivos
+
+
+def planejar_restaurar_capas(roms=None, backup=None):
+    """Splits the kept originals for Aplicar > Restaurar tamanho
+    original das capas (1.2.12): 'restaurar' (current cover present
+    and shrunk, longest side up to LADO_CAPA_REDUZIDA), 'grandes'
+    (current cover already larger than that — possibly re-downloaded
+    new art, never overwritten), 'sem_capa' (no current cover) and
+    'erros' (current cover unreadable). Needs PIL to read the
+    current sizes, like the resize: without it, status 'sem_pil'
+    and empty lists. 'bytes' is the total size of the originals
+    that would come back."""
+    plano = {'status': 'ok', 'restaurar': [], 'grandes': [],
+             'sem_capa': [], 'erros': [], 'bytes': 0}
+    try:
+        from PIL import Image
+    except ImportError:
+        plano['status'] = 'sem_pil'
+        return plano
+    for sistema, guardada, atual in _listar_backup_capas(backup, roms):
+        item = (sistema, guardada, atual)
+        if not os.path.isfile(atual):
+            plano['sem_capa'].append(item)
+            continue
+        try:
+            with Image.open(atual) as img:
+                tamanho = max(img.size)
+        except Exception:  # noqa: BLE001 - unreadable: skip, keep the backup
+            plano['erros'].append(item)
+            continue
+        if tamanho > LADO_CAPA_REDUZIDA:
+            plano['grandes'].append(item)
+        else:
+            plano['restaurar'].append(item)
+            try:
+                plano['bytes'] += os.path.getsize(guardada)
+            except OSError:
+                pass
+    return plano
+
+
+def restaurar_capas(progresso=None, parar=None, roms=None, backup=None,
+                    plano=None):
+    """Restores the original cover sizes the resize shrank (Aplicar >
+    Restaurar tamanho original das capas, 1.2.12): each kept original
+    in system/covers-backup/<system>/ goes back over its current
+    cover, only when that cover exists and is still shrunk (longest
+    side up to LADO_CAPA_REDUZIDA) — re-checked at restore time, so
+    a cover re-downloaded since the plan is never overwritten. The
+    swap is atomic (tmp + replace) and a successfully restored
+    original is consumed: its backup file is removed, so a future
+    shrink keeps a fresh copy of the restored original. A failed
+    restore keeps its backup and counts as an error; a backup that
+    was not restored is never deleted. Cancel stops between covers,
+    leaving every file consistent.
+
+    Needs PIL (Pillow), like the resize: without it, status
+    'sem_pil' and nothing is touched. progresso(sistema, feitos,
+    total, caminho) is called once at the start (feitos 0, caminho
+    None) and after each cover with the restored cover's path, so
+    the screen advances cover by cover showing the last one done.
+    Returns counters: status, restauradas, puladas_grandes,
+    sem_capa, erros, parado and bytes restored."""
+    cont = {'status': 'ok', 'restauradas': 0, 'puladas_grandes': 0,
+            'sem_capa': 0, 'erros': 0, 'parado': False, 'bytes': 0}
+    try:
+        from PIL import Image
+    except ImportError:
+        cont['status'] = 'sem_pil'
+        return cont
+    if plano is None:
+        plano = planejar_restaurar_capas(roms, backup)
+    cont['puladas_grandes'] = len(plano['grandes'])
+    cont['sem_capa'] = len(plano['sem_capa'])
+    cont['erros'] = len(plano['erros'])
+    total = len(plano['restaurar'])
+    if progresso is not None:
+        progresso('', 0, total, None)
+    feitos = 0
+    for sistema, guardada, atual in plano['restaurar']:
+        if parar is not None and parar():
+            cont['parado'] = True
+            break
+        feitos += 1
+        try:
+            if not os.path.isfile(atual):
+                cont['sem_capa'] += 1
+            else:
+                with Image.open(atual) as img:
+                    tamanho = max(img.size)
+                if tamanho > LADO_CAPA_REDUZIDA:
+                    cont['puladas_grandes'] += 1
+                else:
+                    tmp = atual + '.tmp'
+                    shutil.copy2(guardada, tmp)
+                    os.replace(tmp, atual)
+                    cont['restauradas'] += 1
+                    try:
+                        cont['bytes'] += os.path.getsize(atual)
+                    except OSError:
+                        pass
+                    # The backup is consumed only after the restore
+                    # landed; if removing it fails, the cover stays
+                    # restored and the kept copy is skipped next time
+                    # (the cover is large again), never overwritten.
+                    try:
+                        os.remove(guardada)
+                    except OSError:
+                        cont['erros'] += 1
+        except Exception:  # noqa: BLE001 - one bad cover never stops the rest
+            cont['erros'] += 1
+            try:
+                os.remove(atual + '.tmp')
+            except OSError:
+                pass
+        if progresso is not None:
+            progresso(sistema, feitos, total, atual)
+    return cont
+
+
+# ---------------------------------------------------------------- framing
+# Aplicar > Emoldurar capas (1.2.12): paste the system's frame,
+# rounded corners included, onto a cover that is already on the
+# device — one game, a whole system, or a loose image file. The
+# composition is gravar_capa's, identical to a download's: same name
+# and format, so a .jpg keeps black clipped corners and a .png keeps
+# them transparent, and gamelist fields never break. The original is
+# backed up first (guardar_original, first original wins), so
+# "Desfazer trocas" restores it byte-for-byte — for a loose file the
+# backup sits in .originais-coverswap/ next to the file, which
+# desfazer() already walks under ROMS.
+EXTENSOES_IMAGEM_SOLTA = ('.jpg', '.jpeg', '.png')
+
+
+def _chave_jogo(sistema, jogo):
+    """The cache.json key of a game, as the download flow writes it."""
+    return f"{sistema}/{jogo['md5'] or jogo['nome']}"
+
+
+def capa_ja_emoldurada(cache, sistema, jogo):
+    """True when the cache says this game's cover was applied with a
+    frame (the 'moldura' mark the download and the framing write)
+    and the cover file is still there. A cover framed outside the
+    app has no mark and cannot be recognized."""
+    entrada = cache.get(_chave_jogo(sistema, jogo), {})
+    return bool(entrada.get('moldura')) and bool(jogo.get('capa')) \
+        and os.path.isfile(jogo['capa'])
+
+
+def _registrar_moldura(cache, sistema, jogo, marca):
+    """Records in cache.json that this game's cover now carries the
+    frame 'marca', keeping the rest of the entry (applied art, pick,
+    other types). A manual cover never downloaded gets an entry with
+    only the mark; the download flow treats it as unknown and still
+    offers to replace the cover later."""
+    chave = _chave_jogo(sistema, jogo)
+    entrada = dict(cache.get(chave, {}))
+    entrada['moldura'] = marca
+    cache[chave] = entrada
+
+
+def obter_moldura(api, sistema, cache):
+    """(surface, marca) of the frame chosen for this system — the
+    molduras/ cache file when it is current, fetched the same way
+    the download flow fetches it (buscar_molduras) when it is not.
+    (None, None) when the system has no frame on iiDB or the lookup
+    failed: the caller shows a message and changes nothing. An
+    invalid key still raises ErroChave, like the download flow."""
+    linhas = []
+    superficies, _tem, marcas = buscar_molduras(api, [sistema], cache,
+                                                False, linhas)
+    sup = superficies.get(sistema)
+    if sup is None:
+        return None, None
+    return sup, marcas.get(sistema)
+
+
+def emoldurar_arquivo(caminho, moldura):
+    """Pastes the frame over the image file at caminho, in place:
+    same name, same format, rounded corners clipped by the frame's
+    shape — the exact composition gravar_capa gives a downloaded
+    cover (including the LADO_MAX downscale). The original is backed
+    up first (guardar_original: .originais-coverswap/ next to the
+    file, never overwriting an existing backup), so Undo restores
+    it. The image is loaded once before anything is touched, so a
+    corrupt file raises with the original and the backup folder
+    untouched. Without pygame it raises: framing is composition,
+    there is no same-format shortcut."""
+    pg = _pg()
+    if not pg:
+        raise ValueError('sem pygame para emoldurar')
+    with open(caminho, 'rb') as f:
+        dados = f.read()
+    ext = os.path.splitext(caminho)[1].lower() or '.png'
+    pg.image.load(io.BytesIO(dados), 'capa' + ext)   # validate first
+    guardar_original(caminho)
+    gravar_capa(dados, caminho, caminho, moldura)
+
+
+def emoldurar_capa_jogo(sistema, jogo, moldura, marca, cache):
+    """Frames one game's current cover in place and records the
+    frame mark in the cache, so the batch run skips it later and
+    the single run can warn about a second frame."""
+    emoldurar_arquivo(jogo['capa'], moldura)
+    _registrar_moldura(cache, sistema, jogo, marca)
+
+
+def _jogo_da_capa(caminho, jogos=None):
+    """(sistema, jogo) whose cover file is caminho, or None: a loose
+    file that happens to be a game's cover is treated like that
+    game's cover (double-frame warning, cache mark)."""
+    alvo = os.path.normpath(os.path.abspath(caminho))
+    for sistema, _pasta, jogo in (jogos if jogos is not None else ler_jogos()):
+        capa = jogo.get('capa')
+        if capa and os.path.normpath(os.path.abspath(capa)) == alvo:
+            return sistema, jogo
+    return None
+
+
+def emoldurar_arquivo_solto(caminho, moldura, marca, cache, jogos=None):
+    """Frames a loose image file in place (backup next to it, Undo
+    restores it). When the file is some game's cover, that game's
+    cache entry gets the frame mark too. Returns the (sistema, jogo)
+    it matched, or None."""
+    emoldurar_arquivo(caminho, moldura)
+    achado = _jogo_da_capa(caminho, jogos)
+    if achado is not None:
+        _registrar_moldura(cache, achado[0], achado[1], marca)
+    return achado
+
+
+def planejar_emoldurar_sistema(sistema, cache, jogos=None):
+    """Splits a system's games for the whole-system framing:
+    'emoldurar' (cover file present, no frame mark), 'ja' (already
+    framed by the app, per the cache — skipped) and 'sem_arquivo'
+    (no cover file on the device — skipped). Two games sharing one
+    cover file frame it once; the second counts as already framed,
+    so a shared file never gets a double frame."""
+    plano = {'emoldurar': [], 'ja': [], 'sem_arquivo': []}
+    vistos = set()
+    for sis, _pasta, jogo in (jogos if jogos is not None else ler_jogos()):
+        if sis != sistema:
+            continue
+        capa = jogo.get('capa')
+        if not capa or not os.path.isfile(capa):
+            plano['sem_arquivo'].append(jogo)
+        elif capa_ja_emoldurada(cache, sistema, jogo) \
+                or os.path.normpath(os.path.abspath(capa)) in vistos:
+            plano['ja'].append(jogo)
+        else:
+            vistos.add(os.path.normpath(os.path.abspath(capa)))
+            plano['emoldurar'].append(jogo)
+    return plano
+
+
+def emoldurar_sistema(sistema, moldura, marca, cache, progresso=None,
+                      parar=None, plano=None, jogos=None):
+    """Frames every cover of a system that the plan says to frame,
+    one by one. progresso(sistema, feitos, total, jogo) is called
+    once at the start (feitos 0, jogo None) and after each cover
+    with the game just framed, so the screen advances cover by
+    cover showing the last one done, like the 1.2.11 download.
+    parar() returning True stops between covers (what was framed
+    stays framed). One bad cover counts as an error and never stops
+    the rest. Returns counters: emolduradas, puladas_ja,
+    sem_arquivo, erros, parado and nomes (framed game names, for
+    the report). The cache marks are updated in place; the caller
+    saves the cache."""
+    if plano is None:
+        plano = planejar_emoldurar_sistema(sistema, cache, jogos)
+    cont = {'emolduradas': 0, 'puladas_ja': len(plano['ja']),
+            'sem_arquivo': len(plano['sem_arquivo']), 'erros': 0,
+            'parado': False, 'nomes': []}
+    total = len(plano['emoldurar'])
+    if progresso is not None:
+        progresso(sistema, 0, total, None)
+    for jogo in plano['emoldurar']:
+        if parar is not None and parar():
+            cont['parado'] = True
+            break
+        try:
+            emoldurar_capa_jogo(sistema, jogo, moldura, marca, cache)
+            cont['emolduradas'] += 1
+            cont['nomes'].append(jogo['nome'] or jogo['md5'] or '?')
+        except Exception:  # noqa: BLE001 - one bad cover never stops the rest
+            cont['erros'] += 1
+        if progresso is not None:
+            progresso(sistema, cont['emolduradas'] + cont['erros'], total, jogo)
+    return cont
+
+
+def listar_pasta_imagens(pasta):
+    """[(nome, caminho, eh_pasta)] for the loose-file browser:
+    folders first, then .jpg/.jpeg/.png files, each alphabetical.
+    Hidden entries (dot names, including the .originais-coverswap/
+    backups) never show. An unreadable folder lists as empty."""
+    pastas, arquivos = [], []
+    try:
+        nomes = os.listdir(pasta)
+    except OSError:
+        return []
+    for nome in nomes:
+        if nome.startswith('.'):
+            continue
+        caminho = os.path.join(pasta, nome)
+        if os.path.isdir(caminho):
+            pastas.append((nome, caminho, True))
+        elif os.path.isfile(caminho) \
+                and os.path.splitext(nome)[1].lower() in EXTENSOES_IMAGEM_SOLTA:
+            arquivos.append((nome, caminho, False))
+    pastas.sort(key=lambda item: item[0].lower())
+    arquivos.sort(key=lambda item: item[0].lower())
+    return pastas + arquivos
+
+
+def _relatorio_emoldurar(sistema, nomes):
+    """Appends the framed covers to relatorio.txt, like desfazer()
+    appends its removals. Best-effort: a report that cannot be
+    written never undoes the framing."""
+    if not nomes:
+        return
+    linhas = [f"{T['rel_emoldurada']}  {sistema}  {nome}" for nome in nomes]
+    try:
+        with open(ARQ_RELATORIO, 'a', encoding='utf-8') as f:
+            f.write(f"CoverSwap {VERSAO} - {time.strftime('%Y-%m-%d %H:%M')} "
+                    f"({T['emoldurar_capas']})\n")
+            f.write('\n'.join(sorted(linhas)) + '\n')
+    except OSError:
+        pass
+
+
 # ---------------------------------------------------------------- main job
 def ler_cache():
     try:
@@ -2953,10 +3397,11 @@ def reiniciar_es_gamelist():
 
 
 def atualizar(tela):
-    """Main menu > Atualizar CoverSwap: checks the latest GitHub
-    release, and when there is a newer one, downloads the tag tarball,
-    replaces coverswap.py and the tools files and restarts the app.
-    Text mode has no update option (it has no menu)."""
+    """Configurações > Atualizar CoverSwap (in the main menu until
+    1.2.12): checks the latest GitHub release, and when there is a
+    newer one, downloads the tag tarball, replaces coverswap.py and
+    the tools files and restarts the app. Text mode has no update
+    option (it has no menu)."""
     tela.progresso(T['atual_verificando'], 0, 0)
     try:
         release = consultar_release()
@@ -3029,6 +3474,36 @@ def modo_texto(args):
             if cont['erros']:
                 print(T['reduzir_erros'].format(n=cont['erros']))
             print(T['reduzir_backup'])
+        return
+    if '--restaurar' in args:
+        sistema_atual = [None]
+
+        def progresso(sis, i, n, caminho):
+            if sis and sis != sistema_atual[0]:
+                sistema_atual[0] = sis
+                print(T['sistema'].format(sis=sis, i=i, n=n))
+
+        plano = planejar_restaurar_capas()
+        if plano['status'] == 'sem_pil':
+            print(T['restaurar_sem_pil'])
+            return
+        total_guardadas = (len(plano['restaurar']) + len(plano['grandes'])
+                           + len(plano['sem_capa']) + len(plano['erros']))
+        if not total_guardadas:
+            print(T['restaurar_nenhuma'])
+            return
+        if not plano['restaurar']:
+            print(T['restaurar_nada'].format(grandes=len(plano['grandes']),
+                                             sem=len(plano['sem_capa'])))
+            return
+        cont = restaurar_capas(progresso=progresso, plano=plano)
+        print(T['fim'])
+        print(T['restaurar_resumo'].format(
+            n=cont['restauradas'],
+            puladas=cont['puladas_grandes'] + cont['sem_capa'],
+            erros=cont['erros']))
+        if cont['restauradas']:
+            print(T['restaurar_reiniciar'])
         return
     if '--desfazer' in args:
         restaurados, removidos = desfazer()
@@ -3401,6 +3876,46 @@ class Tela:
             pg.draw.rect(self.tela, cor, (x + s * 7 // 16, y + s * 7 // 16,
                                           s * 9 // 16, s * 9 // 16),
                          border_radius=3)
+        elif tipo == 'aplicar':
+            # apply: a cover with a check inside — actions on covers
+            # already on the device (Aplicar submenu)
+            pg.draw.rect(self.tela, cor, (x, y + s // 8, s, s * 3 // 4), 2,
+                         border_radius=3)
+            pg.draw.lines(self.tela, cor, False,
+                          [(x + s * 0.28, y + s * 0.52),
+                           (x + s * 0.44, y + s * 0.68),
+                           (x + s * 0.74, y + s * 0.32)], g + 1)
+        elif tipo == 'restaurar':
+            # restore size: expand — two diagonal arrows pointing out
+            pg.draw.line(self.tela, cor, (x + s * 0.42, y + s * 0.58),
+                         (x + s * 0.16, y + s * 0.84), g)
+            pg.draw.polygon(self.tela, cor, [(x + s * 0.08, y + s * 0.92),
+                                             (x + s * 0.08, y + s * 0.62),
+                                             (x + s * 0.38, y + s * 0.92)])
+            pg.draw.line(self.tela, cor, (x + s * 0.58, y + s * 0.42),
+                         (x + s * 0.84, y + s * 0.16), g)
+            pg.draw.polygon(self.tela, cor, [(x + s * 0.92, y + s * 0.08),
+                                             (x + s * 0.92, y + s * 0.38),
+                                             (x + s * 0.62, y + s * 0.08)])
+        elif tipo == 'emoldurar':
+            # frame a cover: four corner brackets around a filled
+            # cover — distinct from 'moldura' (double outline, the
+            # frame pick) and 'reduzir' (outline + corner square)
+            braco = s * 0.34
+            for cx, cy, dx, dy in ((x, y, 1, 1), (x + s, y, -1, 1),
+                                   (x, y + s, 1, -1), (x + s, y + s, -1, -1)):
+                pg.draw.lines(self.tela, cor, False,
+                              [(cx + dx * braco, cy), (cx, cy),
+                               (cx, cy + dy * braco)], g)
+            pg.draw.rect(self.tela, cor, (x + s * 0.30, y + s * 0.30,
+                                          s * 0.40, s * 0.40),
+                         border_radius=2)
+        elif tipo == 'pasta':
+            # folder, for the loose-file browser
+            pg.draw.lines(self.tela, cor, True,
+                          [(x, y + s // 4), (x + s * 2 // 5, y + s // 4),
+                           (x + s // 2, y + s * 3 // 8), (x + s, y + s * 3 // 8),
+                           (x + s, y + s * 7 // 8), (x, y + s * 7 // 8)], 2)
         else:
             pg.draw.circle(self.tela, cor, (x + s // 2, y + s // 2), s // 4)
 
@@ -3855,6 +4370,74 @@ class Tela:
             self.texto(T['cancelar_qualquer'], int(self.h * 0.88), self.f_peq, COR_TEXTO_FRACO)
         self.pg.display.flip()
 
+    def confirmar_previa(self, linhas, capa, rotulo_sim):
+        """Confirmation with the image on show: the lines and the
+        Sim/Não cards on the left (the menu pattern, B picks Não),
+        the cover preview card on the right (the progresso pattern).
+        capa is (name, path). Returns True only on Sim."""
+        sel = 0
+        relogio = self.pg.time.Clock()
+        x0 = int(self.w * 0.05)
+        larg = int(self.w * 0.52)
+        pad = int(self.h * 0.016)
+        tam_icone = int(self.f.get_height() * 0.85)
+        opcoes = [rotulo_sim, T['nao']]
+        icones = ['emoldurar', 'voltar']
+        while True:
+            y0 = self.fundo(False)
+            y = y0
+            for t in linhas:
+                for pedaco in self._quebra(t, self.f_peq, larg):
+                    s = self.f_peq.render(pedaco, True, COR_TEXTO_FRACO)
+                    self.tela.blit(s, (x0, y))
+                    y += s.get_height() + int(self.h * 0.01)
+            y += int(self.h * 0.03)
+            passo = self.f.get_height() + 2 * pad + int(self.h * 0.01)
+            for i, opcao in enumerate(opcoes):
+                alt = self.f.get_height() + 2 * pad
+                self._cartao(x0, y + i * passo, larg, alt, i == sel)
+                self._icone(icones[i], x0 + pad,
+                            y + i * passo + (alt - tam_icone) // 2, tam_icone,
+                            COR_TITULO if i == sel else (200, 200, 205))
+                tx = x0 + pad + tam_icone + pad
+                s = self.f.render(self._corta(opcao, self.f, x0 + larg - pad - tx),
+                                  True, COR_TITULO if i == sel else (210, 210, 215))
+                self.tela.blit(s, (tx, y + i * passo + (alt - s.get_height()) // 2))
+            nome, sup = self._previa(capa)
+            px, pw = int(self.w * 0.66), int(self.w * 0.29)
+            py = y0 - int(self.h * 0.01)
+            ph = int(self.h * 0.52)
+            caixa = self.pg.Rect(px, py, pw, ph)
+            self.pg.draw.rect(self.tela, COR_CARTAO, caixa, border_radius=18)
+            self.pg.draw.rect(self.tela, COR_BORDA_CARTAO, caixa, 2, border_radius=18)
+            if sup is not None:
+                w, h = sup.get_size()
+                f = min((pw - 24) / w, (ph - 24 - self.f_peq.get_height()) / h)
+                novo = (max(1, round(w * f)), max(1, round(h * f)))
+                try:
+                    sup = self.pg.transform.smoothscale(sup, novo)
+                except ValueError:          # 8-bit images: smoothscale needs 24/32 bits
+                    sup = self.pg.transform.scale(sup, novo)
+                self.tela.blit(sup, (px + (pw - novo[0]) // 2, py + 12))
+                if nome:
+                    s = self.f_peq.render(self._corta(nome, self.f_peq, pw - 24),
+                                          True, COR_TEXTO_FRACO)
+                    self.tela.blit(s, (px + (pw - s.get_width()) // 2,
+                                       py + ph - s.get_height() - 12))
+            else:
+                self._icone('imagem', px + (pw - 48) // 2, py + (ph - 48) // 2,
+                            48, COR_TEXTO_FRACO)
+            self._rodape([('A', T['rodape_confirmar']), ('B', T['rodape_voltar'])])
+            self.pg.display.flip()
+            for ev in self.eventos():
+                if ev in ('cima', 'baixo'):
+                    sel = 1 - sel
+                elif ev == 'ok':
+                    return sel == 0
+                elif ev in ('voltar', 'sair'):
+                    return False
+            relogio.tick(30)
+
 
 def descricao_voltar(tela):
     """Text for the settings screen: which back button is in use, if any."""
@@ -3870,8 +4453,9 @@ def descricao_voltar(tela):
 
 def configuracoes(tela):
     """Settings screen: language, back button, frames, the CoverSwap
-    image, the image sources (primary/secondary) and the SteamGridDB
-    filters, saved in config.json."""
+    image, the image sources (primary/secondary), the SteamGridDB
+    filters and the app update (1.2.12, moved from the main menu),
+    saved in config.json."""
     sel_cfg = 0  # the settings menu reopens on the last option used
     while True:
         nome_idioma = dict(IDIOMAS).get(IDIOMA_ATUAL, IDIOMA_ATUAL)
@@ -3884,18 +4468,21 @@ def configuracoes(tela):
         estado_chave_sgdb = T['sgdb_chave_ok'] if ler_chave_sgdb() else T['sgdb_chave_falta']
         escolha = tela.menu([T['idioma'], T['botao_voltar'], T['molduras'],
                              T['imagem_coverswap'], T['fonte_primaria'],
-                             T['fonte_secundaria'], T['sgdb'], T['voltar']],
+                             T['fonte_secundaria'], T['sgdb'], T['atualizar'],
+                             T['voltar']],
                             painel_info=[T['idioma_atual'].format(idioma=nome_idioma),
                                          T['voltar_atual'].format(botao=descricao_voltar(tela)),
                                          T['molduras_atual'].format(estado=estado_moldura),
                                          T['imagem_coverswap_atual'].format(formato=formato),
                                          T['fonte_primaria_atual'].format(fonte=nome_primaria),
                                          T['fonte_secundaria_atual'].format(fonte=nome_secundaria),
-                                         T['sgdb_chave_atual'].format(estado=estado_chave_sgdb)],
+                                         T['sgdb_chave_atual'].format(estado=estado_chave_sgdb),
+                                         T['versao_atual'].format(versao=VERSAO)],
                             icones=['idioma', 'botao_voltar', 'molduras', 'imagem',
-                                    'trocar', 'trocar', 'imagem', 'voltar'],
+                                    'trocar', 'trocar', 'imagem', 'atualizar',
+                                    'voltar'],
                             sel_inicial=sel_cfg)
-        if escolha == 7:
+        if escolha == 8:
             return
         sel_cfg = escolha
         if escolha == 0:
@@ -3949,6 +4536,9 @@ def configuracoes(tela):
             continue
         if escolha == 6:
             config_sgdb(tela)
+            continue
+        if escolha == 7:
+            atualizar(tela)
             continue
         capturado = tela.capturar_voltar()
         if capturado is not None:
@@ -4415,7 +5005,7 @@ def baixar_tipo(tela, tipo):
 
 
 def reduzir_capas_tela(tela):
-    """Shrink cover size (main menu): confirm, run with progress and
+    """Shrink cover size (Aplicar submenu): confirm, run with progress and
     cancel on the back button, report — the same pattern as
     baixar_tipo, without needing a key or the network."""
     if tela.menu([T['reduzir_sim'], T['nao']],
@@ -4457,6 +5047,336 @@ def reduzir_capas_tela(tela):
         linhas_msg.append(T['reduzir_erros'].format(n=cont['erros']))
     linhas_msg.append(T['reduzir_backup'])
     tela.mensagem(linhas_msg)
+
+
+def restaurar_capas_tela(tela):
+    """Restore original cover size (Aplicar submenu): plan first —
+    no kept originals, or none restorable, says so with the counts —
+    then confirm with counts and size, run cover by cover with
+    preview and cancel on the back button, report. The
+    reduzir_capas_tela pattern, without needing a key or network."""
+    tela.progresso(T['restaurar_lendo'], 0, 0)
+    plano = planejar_restaurar_capas()
+    if plano['status'] == 'sem_pil':
+        tela.mensagem([T['restaurar_sem_pil']])
+        return
+    total_guardadas = (len(plano['restaurar']) + len(plano['grandes'])
+                       + len(plano['sem_capa']) + len(plano['erros']))
+    if not total_guardadas:
+        tela.mensagem([T['restaurar_nenhuma']])
+        return
+    if not plano['restaurar']:
+        tela.mensagem([T['restaurar_nada'].format(
+            grandes=len(plano['grandes']), sem=len(plano['sem_capa']))])
+        return
+    linhas = [T['restaurar_confirma'],
+              T['restaurar_contagem'].format(
+                  n=len(plano['restaurar']),
+                  mb=plano['bytes'] // (1024 * 1024),
+                  grandes=len(plano['grandes']),
+                  sem=len(plano['sem_capa'])),
+              T['restaurar_aviso']]
+    if tela.menu([T['restaurar_sim'], T['nao']], linhas,
+                 icones=['restaurar', 'voltar']) != 0:
+        return
+    estado = {'parar': False, 'ultima': None}
+
+    def parar():
+        if any(ev in ('voltar', 'sair') for ev in tela.eventos()):
+            estado['parar'] = True
+        return estado['parar']
+
+    def progresso(sis, feitos, total, caminho):
+        if caminho is not None:
+            estado['ultima'] = (os.path.basename(caminho), caminho)
+        tela.progresso(
+            T['sistema'].format(sis=sis, i=min(feitos + 1, total), n=total)
+            if sis else T['restaurar_lendo'],
+            feitos, total, capa=estado['ultima'])
+
+    cont = restaurar_capas(progresso=progresso, parar=parar, plano=plano)
+    linhas_msg = [T['restaurar_cancelado'] if cont['parado'] else T['fim'],
+                  T['restaurar_resumo'].format(
+                      n=cont['restauradas'],
+                      puladas=cont['puladas_grandes'] + cont['sem_capa'],
+                      erros=cont['erros'])]
+    if cont['restauradas']:
+        linhas_msg.append(T['restaurar_reiniciar'])
+    tela.mensagem(linhas_msg)
+
+
+def _escolher_sistema(tela, sel_inicial=0):
+    """System picker shared by the framing flows, the same list
+    Escolher moldura/imagem show. Returns (sistema, sel) or
+    (None, sel) when the user goes back (or there are no systems)."""
+    sistemas = sistemas_com_jogos()
+    if not sistemas:
+        tela.mensagem([T['sem_sistemas']])
+        return None, sel_inicial
+    nomes = [s for s, _ in sistemas]
+    opcoes = [f"{s} ({n} {T['jogos_n']})" for s, n in sistemas]
+    opcoes.append(T['voltar'])
+    sel = tela.menu(opcoes, [T['moldura_sistema']],
+                    icones=[None] * len(nomes) + ['voltar'],
+                    sel_inicial=sel_inicial)
+    if sel == len(opcoes) - 1:
+        return None, sel_inicial
+    return nomes[sel], sel
+
+
+def _moldura_para_tela(tela, sistema, cache):
+    """(surface, marca) of the system's frame for a framing flow,
+    or (None, None) after showing why not — no iiDB key, rejected
+    key, or no frame available for the system. Nothing is changed
+    in those cases. The cache is saved when the frame was fetched,
+    so its mark stays current."""
+    chave = ler_chave()
+    if not chave:
+        tela.mensagem([T['sem_chave'], ARQ_CHAVE])
+        return None, None
+    api = Api(chave, avisar=lambda msg: None)
+    tela.progresso(T['carregando'], 0, 0)
+    try:
+        sup, marca = obter_moldura(api, sistema, cache)
+    except ErroChave:
+        tela.mensagem([T['chave_invalida']])
+        return None, None
+    if sup is None:
+        tela.mensagem([T['emoldurar_sem_moldura'].format(sistema=sistema)])
+        return None, None
+    gravar_cache(cache)
+    return sup, marca
+
+
+def emoldurar_um_jogo(tela):
+    """Frame one game's current cover (Emoldurar capas): pick the
+    system, then the game, confirm with the cover on show, apply in
+    place. A cover the app already framed warns that framing again
+    pastes a second frame; a game with no cover file says so."""
+    sel_sis = 0  # the system list reopens on the last system used
+    while True:
+        sistema, sel_sis = _escolher_sistema(tela, sel_sis)
+        if sistema is None:
+            return
+        jogos = [j for s, _, j in ler_jogos() if s == sistema and j.get('capa')]
+        jogos.sort(key=lambda j: (j['nome'] or j['md5'] or '').lower())
+        selj_guardado = 0  # the game list reopens on the last game used
+        while True:
+            opcoes_j = []
+            for j in jogos:
+                nome = j['nome'] or j['md5'] or '?'
+                if not os.path.isfile(j['capa']):
+                    nome += f" ({T['jogo_sem_capa']})"
+                opcoes_j.append(nome)
+            opcoes_j.append(T['voltar'])
+            extra = f"{T['imagem_jogo']} ({len(jogos)} {T['jogos_n']})"
+            selj = tela.menu(opcoes_j, [extra],
+                             icones=[None] * len(jogos) + ['voltar'],
+                             sel_inicial=selj_guardado)
+            if selj == len(opcoes_j) - 1:
+                break
+            selj_guardado = selj
+            jogo = jogos[selj]
+            nome = jogo['nome'] or jogo['md5'] or '?'
+            if not os.path.isfile(jogo['capa']):
+                tela.mensagem([T['emoldurar_sem_capa_arquivo']])
+                continue
+            cache = ler_cache()
+            sup, marca = _moldura_para_tela(tela, sistema, cache)
+            if sup is None:
+                continue
+            linhas = [T['emoldurar_confirma_jogo'].format(jogo=nome,
+                                                          sistema=sistema),
+                      T['emoldurar_original_guardado']]
+            if capa_ja_emoldurada(cache, sistema, jogo):
+                linhas.append(T['emoldurar_ja_tem'])
+            if not tela.confirmar_previa(linhas, (nome, jogo['capa']),
+                                         T['emoldurar_sim']):
+                continue
+            try:
+                emoldurar_capa_jogo(sistema, jogo, sup, marca, cache)
+            except Exception as e:  # noqa: BLE001 - show it, nothing changed
+                tela.mensagem([f"{T['rel_erro']}  {e}"])
+                continue
+            gravar_cache(cache)
+            _relatorio_emoldurar(sistema, [nome])
+            tela.mensagem([T['emoldurar_ok'].format(jogo=nome)])
+
+
+def emoldurar_sistema_tela(tela):
+    """Frame every cover of a system (Emoldurar capas): pick the
+    system, confirm with the counts (framed / already framed / no
+    cover file) and the outside-the-app warning, run cover by cover
+    with preview and cancel on the back button, report — the
+    reduzir_capas_tela pattern."""
+    sel_sis = 0  # the system list reopens on the last system used
+    while True:
+        sistema, sel_sis = _escolher_sistema(tela, sel_sis)
+        if sistema is None:
+            return
+        cache = ler_cache()
+        plano = planejar_emoldurar_sistema(sistema, cache)
+        if not plano['emoldurar']:
+            tela.mensagem([T['emoldurar_nenhuma'].format(
+                sistema=sistema, ja=len(plano['ja']),
+                sem=len(plano['sem_arquivo']))])
+            continue
+        sup, marca = _moldura_para_tela(tela, sistema, cache)
+        if sup is None:
+            continue
+        linhas = [T['emoldurar_sistema_confirma'].format(sistema=sistema),
+                  T['emoldurar_sistema_contagem'].format(
+                      n=len(plano['emoldurar']), ja=len(plano['ja']),
+                      sem=len(plano['sem_arquivo'])),
+                  T['emoldurar_sistema_aviso'],
+                  T['emoldurar_original_guardado']]
+        if tela.menu([T['emoldurar_sim'], T['nao']], linhas,
+                     icones=['emoldurar', 'voltar']) != 0:
+            continue
+        estado = {'parar': False, 'ultima': None}
+
+        def parar():
+            if any(ev in ('voltar', 'sair') for ev in tela.eventos()):
+                estado['parar'] = True
+            return estado['parar']
+
+        def progresso(sis, feitos, total, jogo):
+            if jogo is not None:
+                estado['ultima'] = (jogo['nome'] or jogo['md5'] or '?',
+                                    jogo['capa'])
+            tela.progresso(
+                T['sistema'].format(sis=sis, i=min(feitos + 1, total),
+                                    n=total),
+                feitos, total, capa=estado['ultima'])
+
+        cont = emoldurar_sistema(sistema, sup, marca, cache,
+                                 progresso=progresso, parar=parar,
+                                 plano=plano)
+        gravar_cache(cache)
+        _relatorio_emoldurar(sistema, cont['nomes'])
+        linhas_msg = [T['emoldurar_cancelado'] if cont['parado'] else T['fim'],
+                      T['emoldurar_resumo'].format(
+                          n=cont['emolduradas'],
+                          puladas=cont['puladas_ja'] + cont['sem_arquivo'],
+                          erros=cont['erros'])]
+        if cont['emolduradas']:
+            linhas_msg.append(T['emoldurar_reiniciar'])
+        tela.mensagem(linhas_msg)
+
+
+def _escolher_arquivo_solto(tela, raiz=None):
+    """Folder browser for a loose image file: starts at ROMS,
+    folders first, only .jpg/.jpeg/.png files selectable, B goes up
+    a level and exits at the top. Returns the file path or None.
+    Each folder reopens on the item last picked in it."""
+    raiz = os.path.normpath(raiz or ROMS)
+    pasta = raiz
+    sel_por_pasta = {}
+    while True:
+        itens = listar_pasta_imagens(pasta)
+        rel = os.path.relpath(pasta, raiz)
+        titulo = T['emoldurar_pasta'] if rel == '.' \
+            else f"{T['emoldurar_pasta']}  {rel}"
+        opcoes = [nome + ('/' if eh_pasta else '')
+                  for nome, _caminho, eh_pasta in itens]
+        opcoes.append(T['voltar'])
+        icones = ['pasta' if eh_pasta else 'imagem'
+                  for _nome, _caminho, eh_pasta in itens] + ['voltar']
+        linhas = [titulo] if itens else [titulo, T['emoldurar_pasta_vazia']]
+        sel = tela.menu(opcoes, linhas, icones=icones,
+                        sel_inicial=sel_por_pasta.get(pasta, 0))
+        if sel == len(opcoes) - 1:
+            if pasta == raiz:
+                return None
+            pasta = os.path.dirname(pasta)
+            continue
+        sel_por_pasta[pasta] = sel
+        _nome, caminho, eh_pasta = itens[sel]
+        if eh_pasta:
+            pasta = os.path.normpath(caminho)
+            continue
+        return caminho
+
+
+def emoldurar_arquivo_tela(tela):
+    """Frame a loose image file (Emoldurar capas): pick the file in
+    the folder browser, pick the system whose frame to apply,
+    confirm with the image on show, apply in place. When the file
+    is a game's cover the app already framed, the confirmation
+    warns about the second frame, like the single-game flow."""
+    caminho = _escolher_arquivo_solto(tela)
+    if caminho is None:
+        return
+    sistema, _sel = _escolher_sistema(tela)
+    if sistema is None:
+        return
+    cache = ler_cache()
+    sup, marca = _moldura_para_tela(tela, sistema, cache)
+    if sup is None:
+        return
+    nome = os.path.basename(caminho)
+    linhas = [T['emoldurar_confirma_arquivo'].format(arquivo=nome,
+                                                     sistema=sistema),
+              T['emoldurar_original_guardado']]
+    achado = _jogo_da_capa(caminho)
+    if achado is not None and capa_ja_emoldurada(cache, achado[0], achado[1]):
+        linhas.append(T['emoldurar_ja_tem'])
+    if not tela.confirmar_previa(linhas, (nome, caminho), T['emoldurar_sim']):
+        return
+    try:
+        emoldurar_arquivo_solto(caminho, sup, marca, cache)
+    except Exception as e:  # noqa: BLE001 - show it, nothing changed
+        tela.mensagem([f"{T['rel_erro']}  {e}"])
+        return
+    gravar_cache(cache)
+    _relatorio_emoldurar(sistema, [nome])
+    tela.mensagem([T['emoldurar_ok_arquivo'].format(arquivo=nome)])
+
+
+def emoldurar_capas(tela):
+    """Apply frame to covers submenu (1.2.12): one game cover, all
+    covers of a system, or a loose image file — B back to the main
+    menu. The submenu reopens on the last way used."""
+    sel_emoldurar = 0
+    while True:
+        sel = tela.menu([T['emoldurar_um_jogo'],
+                         T['emoldurar_sistema_opcao'],
+                         T['emoldurar_arquivo_opcao'], T['voltar']],
+                        [T['emoldurar_ajuda']],
+                        icones=['imagem', 'lista', 'pasta', 'voltar'],
+                        sel_inicial=sel_emoldurar)
+        if sel == 3:
+            return
+        sel_emoldurar = sel
+        if sel == 0:
+            emoldurar_um_jogo(tela)
+        elif sel == 1:
+            emoldurar_sistema_tela(tela)
+        else:
+            emoldurar_arquivo_tela(tela)
+
+
+def aplicar(tela):
+    """Apply submenu (1.2.12): actions on covers already on the
+    device — shrink cover size, restore the original cover size and
+    apply frame to covers — B back to the main menu. The submenu
+    reopens on the last option used."""
+    sel_aplicar = 0
+    while True:
+        sel = tela.menu([T['reduzir_capas'], T['restaurar_capas'],
+                         T['emoldurar_capas'], T['voltar']],
+                        [T['aplicar_ajuda']],
+                        icones=['reduzir', 'restaurar', 'emoldurar', 'voltar'],
+                        sel_inicial=sel_aplicar)
+        if sel == 3:
+            return
+        sel_aplicar = sel
+        if sel == 0:
+            reduzir_capas_tela(tela)
+        elif sel == 1:
+            restaurar_capas_tela(tela)
+        else:
+            emoldurar_capas(tela)
 
 
 def baixar_imagens(tela):
@@ -4512,38 +5432,36 @@ def modo_tela(pg, migrou=False):
 
     sel_menu = 0  # the main menu reopens on the last option used
     while True:
-        escolha = tela.menu([T['baixar_imagens'], T['escolher'], T['simular'], T['desfazer'],
-                             T['reduzir_capas'], T['config'], T['atualizar'], T['sair']],
+        escolha = tela.menu([T['baixar_imagens'], T['aplicar'], T['escolher'],
+                             T['simular'], T['desfazer'], T['config'],
+                             T['sair']],
                             [T['versao_atual'].format(versao=VERSAO)],
-                            icones=['atualizar', 'lista', 'simular', 'desfazer',
-                                    'reduzir', 'config', 'atualizar', 'sair'],
+                            icones=['atualizar', 'aplicar', 'lista', 'simular',
+                                    'desfazer', 'config', 'sair'],
                             painel=True, subtitulo=True, sel_inicial=sel_menu)
-        if escolha == 7:
+        if escolha == 6:
             break
         sel_menu = escolha
-        if escolha == 6:
-            atualizar(tela)
-            continue
         if escolha == 5:
             configuracoes(tela)
             continue
         if escolha == 4:
-            reduzir_capas_tela(tela)
-            continue
-        if escolha == 3:
             restaurados, removidos = desfazer()
             linhas_msg = [T['desfeito'].format(n=restaurados)]
             if removidos:
                 linhas_msg.append(T['desfeito_criados'].format(n=removidos))
             tela.mensagem(linhas_msg)
             continue
-        if escolha == 1:
+        if escolha == 2:
             escolher(tela)
+            continue
+        if escolha == 1:
+            aplicar(tela)
             continue
         if escolha == 0:
             baixar_imagens(tela)
             continue
-        # Simular (escolha == 2): covers only, as before, no confirm.
+        # Simular (escolha == 3): covers only, as before, no confirm.
         chave = ler_chave()
         if not chave:
             tela.mensagem([T['sem_chave'], ARQ_CHAVE])
