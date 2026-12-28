@@ -134,7 +134,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.12'
+VERSAO = '1.2.13'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -455,6 +455,7 @@ TRADUCOES = {
         'rel_erro': 'ERRO',
         'rel_campo_criado': 'CAMPO CRIADO',
         'rel_campo_removido': 'CAMPO REMOVIDO',
+        'rel_campo_restaurado': 'CAMPO RESTAURADO',
         'rel_arquivo_removido': 'ARQUIVO REMOVIDO',
         'erro_gamelist': 'Não foi possível escrever no gamelist.xml. Nada foi alterado.',
         'rel_nao_achado': 'NÃO ACHADO',
@@ -681,6 +682,7 @@ TRADUCOES = {
         'rel_erro': 'ERROR',
         'rel_campo_criado': 'FIELD ADDED',
         'rel_campo_removido': 'FIELD REMOVED',
+        'rel_campo_restaurado': 'FIELD RESTORED',
         'rel_arquivo_removido': 'FILE REMOVED',
         'erro_gamelist': 'Could not write to gamelist.xml. Nothing was changed.',
         'rel_nao_achado': 'NOT FOUND',
@@ -1277,16 +1279,21 @@ def _valor_relativo_scraper(pasta, rom_rel, campo):
     return './' + os.path.relpath(caminho, pasta).replace(os.sep, '/')
 
 
-def _inserir_campo_bloco(bloco, campo, valor):
+def _inserir_campo_bloco(bloco, campo, valor, substituir=False):
     """Inserts (or fills) one field in a <game>...</game> block.
     Returns the new block, or None when the field is already there
-    with a value. The field goes right after the <path> line, with
-    the same indentation as the other lines, and the rest of the
-    block is left byte-for-byte."""
+    with a value (with substituir, a different existing value is
+    replaced instead — the framing correction of a field pointing
+    at a missing file, 1.2.13). The field goes right after the
+    <path> line, with the same indentation as the other lines, and
+    the rest of the block is left byte-for-byte."""
     mc = re.search(r'<%s>(.*?)</%s>' % (campo, campo), bloco, re.DOTALL)
     if mc is not None:
-        if mc.group(1).strip():
+        atual = mc.group(1).strip()
+        if atual and not substituir:
             return None  # already has a value: nothing to write
+        if atual == valor:
+            return None  # already points there: nothing to write
         return bloco[:mc.start()] + '<%s>%s</%s>' % (
             campo, html.escape(valor), campo) + bloco[mc.end():]
     if re.search(r'<%s\s*/>' % campo, bloco):
@@ -1304,6 +1311,64 @@ def _inserir_campo_bloco(bloco, campo, valor):
             campo, html.escape(valor), campo) + bloco[mp.end():]
     return (bloco[:fim_linha + 1] + indentacao + '<%s>%s</%s>\n' % (
         campo, html.escape(valor), campo) + bloco[fim_linha + 1:])
+
+
+def _ler_texto_gamelist(arq):
+    """The gamelist text, or None when it is missing, unreadable or
+    malformed — a broken file is never touched."""
+    if not arq or not os.path.isfile(arq):
+        return None
+    try:
+        with open(arq, encoding='utf-8') as f:
+            texto = f.read()
+        ET.fromstring(texto)  # well-formedness check
+    except (OSError, ValueError, ET.ParseError):
+        return None
+    return texto
+
+
+def _bloco_jogo(texto, rom):
+    """The <game>...</game> match of the entry whose <path> is rom,
+    or None. ScreenScraper writes <game id="...">: attributes on the
+    tag are accepted (1.2.9) — never <gameList>, never a
+    self-closing <game/>."""
+    if not rom:
+        return None
+    for m in re.finditer(r'<game\b[^>]*(?<!/)>.*?</game>', texto, re.DOTALL):
+        mp = re.search(r'<path>(.*?)</path>', m.group(0), re.DOTALL)
+        if mp is None:
+            continue
+        caminho = html.unescape(mp.group(1)).strip()
+        if caminho == rom.strip() \
+                or os.path.normpath(caminho) == os.path.normpath(rom.strip()):
+            return m
+    return None
+
+
+def _gravar_texto_gamelist(arq, texto, novo_texto):
+    """Writes novo_texto over the gamelist, backing the file up
+    first (gamelist.xml.bak, once per gamelist per run, so the
+    backup keeps the state from before this run's first write) and
+    recording it in _GAMELISTS_ALTERADOS, so the app restarts
+    EmulationStation (killed, so it cannot rewrite the gamelist on
+    exit) when you exit, and the fresh ES picks the change up
+    (1.2.8). A failed write puts the original text back and
+    returns False."""
+    try:
+        if arq not in _GAMELISTS_COM_BACKUP:
+            shutil.copy2(arq, arq + '.bak')
+            _GAMELISTS_COM_BACKUP.add(arq)
+        with open(arq, 'w', encoding='utf-8') as f:
+            f.write(novo_texto)
+        _GAMELISTS_ALTERADOS.add(arq)
+    except OSError:
+        try:
+            with open(arq, 'w', encoding='utf-8') as f:
+                f.write(texto)
+        except OSError:
+            pass
+        return False
+    return True
 
 
 def _escrever_campo_gamelist(jogo, campo):
@@ -1325,53 +1390,20 @@ def _escrever_campo_gamelist(jogo, campo):
     exit, and the fresh ES picks the new field up (1.2.8)."""
     arq = jogo.get('gamelist')
     rom = jogo.get('rom')
-    if not arq or not rom or not os.path.isfile(arq):
-        return False
-    try:
-        with open(arq, encoding='utf-8') as f:
-            texto = f.read()
-        ET.fromstring(texto)  # well-formedness: a broken file is never touched
-    except (OSError, ValueError, ET.ParseError):
+    texto = _ler_texto_gamelist(arq)
+    if texto is None or not rom:
         return False
     valor = _valor_relativo_scraper(os.path.dirname(arq), rom, campo)
     if valor is None:
         return False
-    alvo = None
-    # ScreenScraper writes <game id="...">: accept attributes on the
-    # tag (1.2.9) — never <gameList>, never a self-closing <game/>.
-    for m in re.finditer(r'<game\b[^>]*(?<!/)>.*?</game>', texto, re.DOTALL):
-        bloco = m.group(0)
-        mp = re.search(r'<path>(.*?)</path>', bloco, re.DOTALL)
-        if mp is None:
-            continue
-        caminho = html.unescape(mp.group(1)).strip()
-        if caminho == rom.strip() or os.path.normpath(caminho) == os.path.normpath(rom.strip()):
-            alvo = m
-            break
+    alvo = _bloco_jogo(texto, rom)
     if alvo is None:
         return False
     novo_bloco = _inserir_campo_bloco(alvo.group(0), campo, valor)
     if novo_bloco is None:
         return True
     novo_texto = texto[:alvo.start()] + novo_bloco + texto[alvo.end():]
-    try:
-        if arq not in _GAMELISTS_COM_BACKUP:
-            shutil.copy2(arq, arq + '.bak')
-            _GAMELISTS_COM_BACKUP.add(arq)
-        with open(arq, 'w', encoding='utf-8') as f:
-            f.write(novo_texto)
-        # The gamelist changed on disk: EmulationStation must be
-        # restarted (killed, so it cannot rewrite the file on exit)
-        # for the new field to be picked up (1.2.8).
-        _GAMELISTS_ALTERADOS.add(arq)
-    except OSError:
-        try:
-            with open(arq, 'w', encoding='utf-8') as f:
-                f.write(texto)
-        except OSError:
-            pass
-        return False
-    return True
+    return _gravar_texto_gamelist(arq, texto, novo_texto)
 
 
 def _remover_campo_gamelist(gamelist, rom, campo):
@@ -1389,24 +1421,10 @@ def _remover_campo_gamelist(gamelist, rom, campo):
     and the original text is written back on a failed write."""
     if not gamelist or not rom or not os.path.isfile(gamelist):
         return None
-    try:
-        with open(gamelist, encoding='utf-8') as f:
-            texto = f.read()
-        ET.fromstring(texto)  # well-formedness: a broken file is never touched
-    except (OSError, ValueError, ET.ParseError):
+    texto = _ler_texto_gamelist(gamelist)
+    if texto is None:
         return False
-    alvo = None
-    # Same block match as _escrever_campo_gamelist: <game> may carry
-    # attributes (ScreenScraper's id), <gameList> never matches (1.2.9).
-    for m in re.finditer(r'<game\b[^>]*(?<!/)>.*?</game>', texto, re.DOTALL):
-        bloco = m.group(0)
-        mp = re.search(r'<path>(.*?)</path>', bloco, re.DOTALL)
-        if mp is None:
-            continue
-        caminho = html.unescape(mp.group(1)).strip()
-        if caminho == rom.strip() or os.path.normpath(caminho) == os.path.normpath(rom.strip()):
-            alvo = m
-            break
+    alvo = _bloco_jogo(texto, rom)
     if alvo is None:
         return None
     bloco = alvo.group(0)
@@ -1425,24 +1443,81 @@ def _remover_campo_gamelist(gamelist, rom, campo):
         inicio, fim = mc.start(), mc.end()
     novo_bloco = bloco[:inicio] + bloco[fim:]
     novo_texto = texto[:alvo.start()] + novo_bloco + texto[alvo.end():]
-    try:
-        if gamelist not in _GAMELISTS_COM_BACKUP:
-            shutil.copy2(gamelist, gamelist + '.bak')
-            _GAMELISTS_COM_BACKUP.add(gamelist)
-        with open(gamelist, 'w', encoding='utf-8') as f:
-            f.write(novo_texto)
-        # The gamelist changed on disk: EmulationStation must be
-        # restarted (killed, so it cannot rewrite the file on exit)
-        # for the removal to be picked up (1.2.8).
-        _GAMELISTS_ALTERADOS.add(gamelist)
-    except OSError:
-        try:
-            with open(gamelist, 'w', encoding='utf-8') as f:
-                f.write(texto)
-        except OSError:
-            pass
+    return _gravar_texto_gamelist(gamelist, texto, novo_texto)
+
+
+def _valor_campo_bloco(bloco, campo):
+    """The current value of one field in a <game> block: the text
+    (possibly empty), or None when the field is absent or
+    self-closing."""
+    mc = re.search(r'<%s>(.*?)</%s>' % (campo, campo), bloco, re.DOTALL)
+    if mc is None:
+        return None
+    return html.unescape(mc.group(1)).strip()
+
+
+def _apontar_campo_gamelist(jogo, campo, caminho):
+    """Points this game's media field at caminho, the cover file
+    that is actually on the device (1.2.13: framing a hand-copied
+    .jpg cover whose gamelist has no <thumbnail> yet, or whose
+    field points at a missing .png). A field that already points
+    at an existing file is never overwritten. Returns
+    ('existente', None) when nothing needed writing, ('criado',
+    None) when the field was absent/empty and was written,
+    ('corrigido', valor_anterior) when a value pointing at a
+    missing file was replaced — Undo puts valor_anterior back —
+    and False when nothing could be written (missing/malformed
+    gamelist, game not found, write error; the file is left
+    unchanged). Backup and ES-restart recording follow
+    _gravar_texto_gamelist, like the field creation."""
+    arq = jogo.get('gamelist')
+    rom = jogo.get('rom')
+    texto = _ler_texto_gamelist(arq)
+    if texto is None or not rom:
         return False
-    return True
+    alvo = _bloco_jogo(texto, rom)
+    if alvo is None:
+        return False
+    atual = _valor_campo_bloco(alvo.group(0), campo)
+    if atual:
+        apontado = atual if os.path.isabs(atual) else os.path.normpath(
+            os.path.join(os.path.dirname(arq), atual))
+        if os.path.isfile(apontado):
+            return 'existente', None
+    valor = './' + os.path.relpath(caminho, os.path.dirname(arq)) \
+        .replace(os.sep, '/')
+    novo_bloco = _inserir_campo_bloco(alvo.group(0), campo, valor,
+                                      substituir=True)
+    if novo_bloco is None:
+        return 'existente', None
+    novo_texto = texto[:alvo.start()] + novo_bloco + texto[alvo.end():]
+    if not _gravar_texto_gamelist(arq, texto, novo_texto):
+        return False
+    return ('corrigido', atual) if atual else ('criado', None)
+
+
+def _definir_campo_gamelist(gamelist, rom, campo, valor):
+    """Sets one media field to valor (inserting or replacing) —
+    the Undo of a field correction (1.2.13), putting back the
+    value the field had before framing pointed it at the real
+    cover file. Returns True when the field now holds valor, None
+    when there is nothing to set (the gamelist or the game entry
+    is gone), and False when it could not be written (a malformed
+    gamelist or a write error): then nothing is changed."""
+    if not gamelist or not rom or not os.path.isfile(gamelist):
+        return None
+    texto = _ler_texto_gamelist(gamelist)
+    if texto is None:
+        return False
+    alvo = _bloco_jogo(texto, rom)
+    if alvo is None:
+        return None
+    novo_bloco = _inserir_campo_bloco(alvo.group(0), campo, valor,
+                                      substituir=True)
+    if novo_bloco is None:
+        return True  # already holds valor
+    novo_texto = texto[:alvo.start()] + novo_bloco + texto[alvo.end():]
+    return _gravar_texto_gamelist(gamelist, texto, novo_texto)
 
 
 # Gamelists already backed up in this run (see
@@ -1796,9 +1871,13 @@ def guardar_original(caminho):
 
 
 def desfazer():
-    """Restores the original files (images/.originais-coverswap/)
-    and removes the files and gamelist fields the app created for
-    games with no field (1.2.7, recorded in cache.json 'criados').
+    """Restores the original files (images/.originais-coverswap/),
+    removes the files and gamelist fields the app created for
+    games with no field (1.2.7, recorded in cache.json 'criados')
+    and puts back the old value of a field framing corrected to
+    point at the real cover file (1.2.13, 'valor_anterior' in the
+    record; that cover file itself pre-existed and is restored
+    from its backup, never deleted).
     Icons are never touched. Returns (restaurados, removidos):
     restored original files, and created file/field pairs removed —
     a pair counts when its file and/or its field was actually
@@ -1835,6 +1914,23 @@ def desfazer():
             rom = reg.get('rom')
             arquivo = reg.get('arquivo')
             tirou_alguma = False
+            valor_anterior = reg.get('valor_anterior')
+            if campo and gamelist and rom and valor_anterior:
+                # A field correction (1.2.13): the field existed and
+                # pointed at a missing file; framing pointed it at
+                # the real cover. Undo puts the old value back and
+                # never deletes the cover file, which pre-existed.
+                estado = _definir_campo_gamelist(gamelist, rom, campo,
+                                                 valor_anterior)
+                if estado is True:
+                    linhas.append(f"{T['rel_campo_restaurado']}  {sistema}  {nome}  ({campo})")
+                    tirou_alguma = True
+                elif estado is False:
+                    linhas.append(f"{T['rel_erro']}  {sistema}  {nome}: {T['erro_gamelist']}")
+                    continue
+                if tirou_alguma:
+                    removidos += 1
+                continue
             if campo and gamelist and rom:
                 estado = _remover_campo_gamelist(gamelist, rom, campo)
                 if estado is True:
@@ -2139,6 +2235,41 @@ def restaurar_capas(progresso=None, parar=None, roms=None, backup=None,
 EXTENSOES_IMAGEM_SOLTA = ('.jpg', '.jpeg', '.png')
 
 
+def capa_existente(jogo):
+    """Path of the game's cover file that is actually on the
+    device, or None. jogo['capa'] is the gamelist <thumbnail>
+    value or the derived scraper path (always .png); a cover
+    copied by hand may sit next to it with another extension
+    (.jpg/.jpeg, any case — 1.2.13, Antonio's manual Super
+    Nintendo cover), so when the expected file is missing the
+    same stem is tried with the other image extensions, the
+    expected extension first (a .PNG where a .png was expected).
+    Framing and marker paths only: downloads keep writing to
+    jogo['capa'] exactly as before."""
+    capa = jogo.get('capa')
+    if not capa:
+        return None
+    if os.path.isfile(capa):
+        return capa
+    pasta = os.path.dirname(capa)
+    raiz, ext = os.path.splitext(os.path.basename(capa))
+    ext = ext.lower()
+    ordem = ([ext] if ext in EXTENSOES_IMAGEM_SOLTA else []) + \
+        [e for e in EXTENSOES_IMAGEM_SOLTA if e != ext]
+    try:
+        nomes = os.listdir(pasta)
+    except OSError:
+        return None
+    for extensao in ordem:
+        for nome in nomes:
+            nome_raiz, nome_ext = os.path.splitext(nome)
+            if nome_raiz == raiz and nome_ext.lower() == extensao:
+                caminho = os.path.join(pasta, nome)
+                if os.path.isfile(caminho):
+                    return caminho
+    return None
+
+
 def _chave_jogo(sistema, jogo):
     """The cache.json key of a game, as the download flow writes it."""
     return f"{sistema}/{jogo['md5'] or jogo['nome']}"
@@ -2150,8 +2281,7 @@ def capa_ja_emoldurada(cache, sistema, jogo):
     and the cover file is still there. A cover framed outside the
     app has no mark and cannot be recognized."""
     entrada = cache.get(_chave_jogo(sistema, jogo), {})
-    return bool(entrada.get('moldura')) and bool(jogo.get('capa')) \
-        and os.path.isfile(jogo['capa'])
+    return bool(entrada.get('moldura')) and capa_existente(jogo) is not None
 
 
 def _registrar_moldura(cache, sistema, jogo, marca):
@@ -2204,22 +2334,54 @@ def emoldurar_arquivo(caminho, moldura):
     gravar_capa(dados, caminho, caminho, moldura)
 
 
+def _apontar_capa_e_registrar(cache, sistema, jogo, caminho):
+    """After framing the cover file caminho: if the gamelist
+    <thumbnail> is absent or points at a missing file, point it at
+    caminho so EmulationStation reliably shows the framed cover,
+    recording the creation/correction in 'criados' so Undo removes
+    the field or puts the old value back (1.2.13). The cover file
+    itself pre-existed, so the record carries no file to delete.
+    Best-effort: a field that cannot be written never unframes the
+    cover."""
+    resultado = _apontar_campo_gamelist(jogo, 'thumbnail', caminho)
+    if resultado is False or resultado[0] == 'existente':
+        return
+    _registrar_criado(cache, sistema, jogo, 'thumbnail', None,
+                      valor_anterior=resultado[1])
+
+
 def emoldurar_capa_jogo(sistema, jogo, moldura, marca, cache):
     """Frames one game's current cover in place and records the
     frame mark in the cache, so the batch run skips it later and
-    the single run can warn about a second frame."""
-    emoldurar_arquivo(jogo['capa'], moldura)
+    the single run can warn about a second frame. The cover file
+    is the one actually on the device (capa_existente: a
+    hand-copied .jpg counts, 1.2.13), and afterwards the
+    <thumbnail> is pointed at it when it was absent or pointed at
+    a missing file."""
+    caminho = capa_existente(jogo)
+    if caminho is None:
+        raise ValueError(T['emoldurar_sem_capa_arquivo'])
+    emoldurar_arquivo(caminho, moldura)
+    _apontar_capa_e_registrar(cache, sistema, jogo, caminho)
     _registrar_moldura(cache, sistema, jogo, marca)
 
 
 def _jogo_da_capa(caminho, jogos=None):
     """(sistema, jogo) whose cover file is caminho, or None: a loose
     file that happens to be a game's cover is treated like that
-    game's cover (double-frame warning, cache mark)."""
+    game's cover (double-frame warning, cache mark). The exact
+    <thumbnail>/derived path wins; only then does the
+    sibling-extension fallback count (1.2.13), so a hand-copied
+    .jpg next to a missing .png still matches its game."""
     alvo = os.path.normpath(os.path.abspath(caminho))
-    for sistema, _pasta, jogo in (jogos if jogos is not None else ler_jogos()):
+    todos = jogos if jogos is not None else ler_jogos()
+    for sistema, _pasta, jogo in todos:
         capa = jogo.get('capa')
         if capa and os.path.normpath(os.path.abspath(capa)) == alvo:
+            return sistema, jogo
+    for sistema, _pasta, jogo in todos:
+        existente = capa_existente(jogo)
+        if existente and os.path.normpath(os.path.abspath(existente)) == alvo:
             return sistema, jogo
     return None
 
@@ -2227,11 +2389,14 @@ def _jogo_da_capa(caminho, jogos=None):
 def emoldurar_arquivo_solto(caminho, moldura, marca, cache, jogos=None):
     """Frames a loose image file in place (backup next to it, Undo
     restores it). When the file is some game's cover, that game's
-    cache entry gets the frame mark too. Returns the (sistema, jogo)
-    it matched, or None."""
+    cache entry gets the frame mark too, and its <thumbnail> is
+    pointed at the file when it was absent or pointed at a
+    missing file (1.2.13). Returns the (sistema, jogo) it matched,
+    or None."""
     emoldurar_arquivo(caminho, moldura)
     achado = _jogo_da_capa(caminho, jogos)
     if achado is not None:
+        _apontar_capa_e_registrar(cache, achado[0], achado[1], caminho)
         _registrar_moldura(cache, achado[0], achado[1], marca)
     return achado
 
@@ -2248,8 +2413,8 @@ def planejar_emoldurar_sistema(sistema, cache, jogos=None):
     for sis, _pasta, jogo in (jogos if jogos is not None else ler_jogos()):
         if sis != sistema:
             continue
-        capa = jogo.get('capa')
-        if not capa or not os.path.isfile(capa):
+        capa = capa_existente(jogo)
+        if capa is None:
             plano['sem_arquivo'].append(jogo)
         elif capa_ja_emoldurada(cache, sistema, jogo) \
                 or os.path.normpath(os.path.abspath(capa)) in vistos:
@@ -2351,26 +2516,34 @@ def gravar_cache(cache):
     os.replace(ARQ_CACHE + '.novo', ARQ_CACHE)
 
 
-def _registrar_criado(cache, sistema, jogo, campo, arquivo):
+def _registrar_criado(cache, sistema, jogo, campo, arquivo,
+                      valor_anterior=None):
     """Records a file+field the app created for a game with no field
     (1.2.7), in cache.json under 'criados', so Undo can remove them
-    later: {sistema, jogo, md5, rom, campo, arquivo, gamelist}. Only
-    recorded creations are ever removed by Undo — a file or field
-    that was already there is never touched. The record is written
-    together with the rest of the cache at the end of the run (or
-    batch); an interrupted run may lose it, like any other cache
-    update. Icons are never recorded: they have no gamelist field."""
+    later: {sistema, jogo, md5, rom, campo, arquivo, gamelist}.
+    Framing a pre-existing cover whose field was absent or pointed
+    at a missing file records arquivo=None (nothing to delete) and,
+    for a corrected value, valor_anterior for Undo to put back
+    (1.2.13). Only recorded creations are ever removed by Undo — a
+    file or field that was already there is never touched. The
+    record is written together with the rest of the cache at the
+    end of the run (or batch); an interrupted run may lose it, like
+    any other cache update. Icons are never recorded: they have no
+    gamelist field."""
     criados = cache.get('criados')
     if not isinstance(criados, list):
         criados = cache['criados'] = []
     if any(isinstance(r, dict) and r.get('arquivo') == arquivo
-           and r.get('campo') == campo for r in criados):
+           and r.get('campo') == campo
+           and r.get('gamelist') == jogo.get('gamelist')
+           and r.get('rom') == jogo.get('rom') for r in criados):
         return
     criados.append({'sistema': sistema,
                     'jogo': jogo.get('nome') or jogo.get('md5'),
                     'md5': jogo.get('md5'), 'rom': jogo.get('rom'),
                     'campo': campo, 'arquivo': arquivo,
-                    'gamelist': jogo.get('gamelist')})
+                    'gamelist': jogo.get('gamelist'),
+                    'valor_anterior': valor_anterior})
 
 
 def buscar_molduras(api, sistemas, cache, simular, linhas):
@@ -4729,7 +4902,7 @@ def escolher_imagem(tela):
                 nome = j['nome'] or j['md5'] or '?'
                 if cache.get(chave_j, {}).get('imagem'):
                     nome += ' ✓'
-                if 'capa' in j.get('campos_novos', ()):
+                if capa_existente(j) is None:
                     nome += f" ({T['jogo_sem_capa']})"
                 opcoes_j.append(nome)
             opcoes_j.append(T['voltar'])
@@ -5165,7 +5338,7 @@ def emoldurar_um_jogo(tela):
             opcoes_j = []
             for j in jogos:
                 nome = j['nome'] or j['md5'] or '?'
-                if not os.path.isfile(j['capa']):
+                if capa_existente(j) is None:
                     nome += f" ({T['jogo_sem_capa']})"
                 opcoes_j.append(nome)
             opcoes_j.append(T['voltar'])
@@ -5178,7 +5351,8 @@ def emoldurar_um_jogo(tela):
             selj_guardado = selj
             jogo = jogos[selj]
             nome = jogo['nome'] or jogo['md5'] or '?'
-            if not os.path.isfile(jogo['capa']):
+            caminho_capa = capa_existente(jogo)
+            if caminho_capa is None:
                 tela.mensagem([T['emoldurar_sem_capa_arquivo']])
                 continue
             cache = ler_cache()
@@ -5190,7 +5364,7 @@ def emoldurar_um_jogo(tela):
                       T['emoldurar_original_guardado']]
             if capa_ja_emoldurada(cache, sistema, jogo):
                 linhas.append(T['emoldurar_ja_tem'])
-            if not tela.confirmar_previa(linhas, (nome, jogo['capa']),
+            if not tela.confirmar_previa(linhas, (nome, caminho_capa),
                                          T['emoldurar_sim']):
                 continue
             try:
@@ -5243,7 +5417,7 @@ def emoldurar_sistema_tela(tela):
         def progresso(sis, feitos, total, jogo):
             if jogo is not None:
                 estado['ultima'] = (jogo['nome'] or jogo['md5'] or '?',
-                                    jogo['capa'])
+                                    capa_existente(jogo) or jogo['capa'])
             tela.progresso(
                 T['sistema'].format(sis=sis, i=min(feitos + 1, total),
                                     n=total),

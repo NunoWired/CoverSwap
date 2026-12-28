@@ -8,7 +8,7 @@ CoverSwap
 ![Platform](https://img.shields.io/badge/platform-Batocera%20%7C%20Knulli-orange)
 ![Last commit](https://img.shields.io/github/last-commit/NunoWired/CoverSwap)
 
-Version 1.2.12
+Version 1.2.13
 
 App by NunoWired.
 
@@ -221,7 +221,11 @@ button (A) picks the option and the back button (B) goes back or exits.
   - **Apply frame to covers**: pastes the system's frame, rounded corners
     included, onto a cover that is already on the device — one game cover,
     every cover of a system at once, or a loose `.jpg`/`.png` file you
-    pick in a folder browser, choosing which system's frame to use. The
+    pick in a folder browser, choosing which system's frame to use. A
+    cover copied by hand as `.jpg` is found too, even when the gamelist
+    has no `<thumbnail>` yet or points at a missing `.png`; framing then
+    points the `<thumbnail>` at the real file, and **Undo swaps** puts
+    the field back as it was. The
     composition is the same one downloads get, same name and format, so a
     `.jpg` keeps black clipped corners and a `.png` keeps them
     transparent. The original image is kept in
