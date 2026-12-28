@@ -65,7 +65,7 @@ How it works
     iiDB images) shown for CoverSwap itself in Tools; the choice is
     saved in config.json and applied at once (the marquee is kept
     too). The image masters live next to coverswap.py.
-  - Resizing: main menu > Reduzir capas shrinks every *-thumb.png
+  - Resizing: main menu > Reduzir tamanho das capas shrinks every *-thumb.png
     cover larger than 512px down to 512px (same name, same PNG
     format), so browsing the game grid does not stutter on weak
     handhelds while EmulationStation decodes 1000x1000 covers on
@@ -120,7 +120,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.10'
+VERSAO = '1.2.11'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -136,7 +136,7 @@ AGENTE = f'CoverSwap/{VERSAO}'
 LOTE = 25                 # most lookups per batch (API limit)
 PAUSA = 0.3               # seconds between batches, to stay well under the limits
 LADO_MAX = 1000           # covers larger than this (pixels) are scaled down
-LADO_CAPA_REDUZIDA = 512  # main menu > Reduzir capas: covers shrink to this
+LADO_CAPA_REDUZIDA = 512  # main menu > Reduzir tamanho das capas: shrink to this
 ORIGINAIS = '.originais-coverswap'
 # The CoverSwap image shown for the app itself in Tools: the
 # rectangular cover (600x800, the default) or the square one (800x800,
@@ -263,7 +263,7 @@ TRADUCOES = {
         'titulo': 'CoverSwap',
         'sub': 'Troca as capas dos jogos pelas do iiDB e do SteamGridDB',
         'simular': 'Simular (só mostra, não troca)',
-        'desfazer': 'Desfazer (voltar as originais)',
+        'desfazer': 'Desfazer trocas (restaurar capas anteriores)',
         'config': 'Configurações',
         'idioma': 'Idioma / Language',
         'voltar': 'Voltar',
@@ -370,9 +370,10 @@ TRADUCOES = {
         'reinicio_es': 'O gamelist mudou: o EmulationStation vai reiniciar sozinho para mostrar as imagens novas.',
         'desfeito': 'Arquivos originais de volta: {n}',
         'desfeito_criados': 'Arquivos e campos criados removidos: {n}',
-        'reduzir_capas': 'Reduzir capas (512px)',
-        'reduzir_confirma1': 'Reduzir as capas maiores que 512px?',
+        'reduzir_capas': 'Reduzir tamanho das capas (512px)',
+        'reduzir_confirma1': 'Reduzir o tamanho das capas maiores que 512px?',
         'reduzir_confirma2': 'As originais ficam guardadas em system/covers-backup/.',
+        'reduzir_confirma3': 'O "Desfazer trocas" não restaura estas originais.',
         'reduzir_sim': 'Sim, reduzir',
         'reduzir_lendo': 'Procurando capas...',
         'reduzir_sem_pil': 'Este aparelho não tem a biblioteca de imagem (PIL) que a redução usa. Nada foi alterado.',
@@ -450,7 +451,7 @@ TRADUCOES = {
         'titulo': 'CoverSwap',
         'sub': 'Swaps your game covers for the iiDB and SteamGridDB ones',
         'simular': 'Simulate (preview only, no changes)',
-        'desfazer': 'Undo (restore the originals)',
+        'desfazer': 'Undo swaps (restore previous covers)',
         'config': 'Settings',
         'idioma': 'Idioma / Language',
         'voltar': 'Back',
@@ -557,10 +558,11 @@ TRADUCOES = {
         'reinicio_es': 'The gamelist changed: EmulationStation will restart by itself to show the new images.',
         'desfeito': 'Original files restored: {n}',
         'desfeito_criados': 'Created files and fields removed: {n}',
-        'reduzir_capas': 'Resize covers (512px)',
-        'reduzir_confirma1': 'Resize covers larger than 512px?',
+        'reduzir_capas': 'Shrink cover size (512px)',
+        'reduzir_confirma1': 'Shrink covers larger than 512px?',
         'reduzir_confirma2': 'The originals are kept in system/covers-backup/.',
-        'reduzir_sim': 'Yes, resize',
+        'reduzir_confirma3': '"Undo swaps" does not restore these originals.',
+        'reduzir_sim': 'Yes, shrink',
         'reduzir_lendo': 'Looking for covers...',
         'reduzir_sem_pil': 'This device does not have the image library (PIL) the resize needs. Nothing was changed.',
         'reduzir_sem_espaco': 'Not enough free space to keep the originals. Nothing was changed.',
@@ -2056,6 +2058,7 @@ def processar(api, simular, progresso, parar, sgdb=None):
         pendentes.append((chave, sistema, jogo))
     total = len(pendentes)
     feitos = 0
+    ultima_capa = None   # (nome, caminho) da última capa baixada
     superficies, tem_moldura, aplicadas, marcas_moldura = {}, set(), set(), {}
     if molduras_ligadas() and pendentes:
         sistemas = sorted({s for _, s, _ in pendentes})
@@ -2084,8 +2087,11 @@ def processar(api, simular, progresso, parar, sgdb=None):
         if parar():
             return cont, linhas, True
         lote = pendentes[i:i + LOTE]
+        # The preview only ever shows a cover that was just
+        # downloaded (ultima_capa); before the first one it stays
+        # empty, and it holds until the next download lands.
         progresso(T['sistema'].format(sis=lote[0][1], i=feitos + 1, n=total), feitos, total,
-                  capa=(lote[0][2]['nome'], lote[0][2]['capa']))
+                  capa=ultima_capa)
         solucoes = {}   # chave -> (arte, marca, fonte)
         ja_aplicados = set()
         # SteamGridDB first when it is the primary source.
@@ -2122,10 +2128,19 @@ def processar(api, simular, progresso, parar, sgdb=None):
                                  solucoes, res_por_chave, parar, antes=False,
                                  ja_aplicados=ja_aplicados,
                                  ja_aplicado=_ja_aplicado_sgdb)
+        anterior = None
         for chave, sistema, jogo in lote:
-            feitos += 1
+            if anterior is not None:
+                # The previous game just finished: advance the
+                # counter/bar now (not only at the batch edges) and
+                # show its cover if it was the one just downloaded.
+                progresso(T['sistema'].format(sis=anterior, i=min(feitos + 1, total),
+                                              n=total),
+                          feitos, total, capa=ultima_capa)
             if parar():
                 break
+            feitos += 1
+            anterior = sistema
             if chave in ja_aplicados:
                 # The SteamGridDB cover is already applied.
                 cont['iguais'] += 1
@@ -2218,6 +2233,7 @@ def processar(api, simular, progresso, parar, sgdb=None):
                     # original to restore).
                     _registrar_criado(cache, sistema, jogo, 'thumbnail', jogo['capa'])
                 cont['trocadas'] += 1
+                ultima_capa = (jogo['nome'], jogo['capa'])
                 novo = {'status': 'matched', 'arte': marca, 'moldura': marca_moldura,
                         'capa_tipo': capa_tipo_esperado}
                 if cache.get(chave, {}).get('imagem'):
@@ -2234,7 +2250,7 @@ def processar(api, simular, progresso, parar, sgdb=None):
         if not simular:
             gravar_cache(cache)
         progresso(T['sistema'].format(sis=lote[-1][1], i=feitos, n=total), feitos, total,
-                  capa=(lote[-1][2]['nome'], lote[-1][2]['capa']))
+                  capa=ultima_capa)
         time.sleep(PAUSA)
     return cont, linhas, False
 
@@ -2316,6 +2332,7 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
         pendentes.append((chave, sistema, jogo))
     total = len(pendentes)
     feitos = 0
+    ultima_capa = None   # (nome, caminho) da última imagem baixada
     # Covers get the platform border, like the main batch: the frame
     # is downloaded once per system (only 'boxart' — the other types
     # have no frame, and iiSU box arts have it baked in).
@@ -2347,9 +2364,10 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
         if parar():
             return cont, linhas, True
         lote = pendentes[i:i + LOTE]
-        previo = None if tipo == 'icon' else lote[0][2].get(chave_campo)
+        # Same preview rule as processar: only the image just
+        # downloaded shows, and it holds until the next one lands.
         progresso(T['sistema'].format(sis=lote[0][1], i=feitos + 1, n=total), feitos, total,
-                  capa=(lote[0][2]['nome'], previo))
+                  capa=ultima_capa)
         solucoes = {}   # chave -> (arte, marca, fonte)
         ja_aplicados = set()
         # SteamGridDB first when it is the primary source.
@@ -2388,10 +2406,19 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
                                  solucoes, res_por_chave, parar, antes=False,
                                  ja_aplicados=ja_aplicados,
                                  ja_aplicado=_ja_aplicado_sgdb)
+        anterior = None
         for chave, sistema, jogo in lote:
-            feitos += 1
+            if anterior is not None:
+                # Per-image progress, like processar: the counter
+                # and bar advance as each game finishes, not only
+                # at the batch edges.
+                progresso(T['sistema'].format(sis=anterior, i=min(feitos + 1, total),
+                                              n=total),
+                          feitos, total, capa=ultima_capa)
             if parar():
                 break
+            feitos += 1
+            anterior = sistema
             if chave in ja_aplicados:
                 # The SteamGridDB image is already applied.
                 cont['iguais'] += 1
@@ -2470,6 +2497,7 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
                     linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {e}")
                     continue
                 cont['trocadas'] += 1
+                ultima_capa = (jogo['nome'], destino)
                 _guardar_tipo(cache, chave, tipo, marca,
                               arquivo=os.path.basename(destino))
                 linhas.append(f"{T['rel_trocada']}  {sistema}  {jogo['nome']}  ({FONTE_NOME[fonte]})")
@@ -2504,6 +2532,7 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
                     # original to restore).
                     _registrar_criado(cache, sistema, jogo, campo, alvo)
                 cont['trocadas'] += 1
+                ultima_capa = (jogo['nome'], alvo)
                 _guardar_tipo(cache, chave, tipo, marca,
                               capa_tipo='iisu_boxart' if tipo == 'iisu_boxart' else None)
                 if tipo == 'boxart':
@@ -2517,9 +2546,8 @@ def processar_tipo(api, tipo, progresso, parar, sgdb=None):
                 cont['erros'] += 1
                 linhas.append(f"{T['rel_erro']}  {sistema}  {jogo['nome']}: {e}")
         gravar_cache(cache)
-        previo = None if tipo == 'icon' else lote[-1][2].get(chave_campo)
         progresso(T['sistema'].format(sis=lote[-1][1], i=feitos, n=total), feitos, total,
-                  capa=(lote[-1][2]['nome'], previo))
+                  capa=ultima_capa)
         time.sleep(PAUSA)
     return cont, linhas, False
 
@@ -3113,7 +3141,7 @@ class Tela:
         self.f_peq_b = self.fonte(int(self.h * 0.04), negrito=True)
         self.eixo_livre = True
         self.eixo_livre_h = True
-        self._previa_cache = (None, None)   # (path, surface) of the progress thumbnail
+        self._previa_cache = (None, None, None)   # (path, mtime, surface) of the thumbnail
         self.logo = self._carregar_logo()
 
     def fonte(self, tamanho, negrito=False):
@@ -3282,10 +3310,22 @@ class Tela:
             pg.draw.polygon(self.tela, cor, [(x + s // 2, y), (x + s // 2, y + s),
                                              (x + s, y + s // 2)])
         elif tipo == 'desfazer':
-            pg.draw.arc(self.tela, cor, (x, y, s, s), 0.6, 4.6, g)
-            pg.draw.polygon(self.tela, cor, [(x + s // 8, y + s // 4),
-                                             (x + s // 8, y + s * 5 // 8),
-                                             (x + s * 3 // 8, y + s * 7 // 16)])
+            # undo: arrowhead pointing left on top, shaft curving
+            # down the right side and under, open at the top-left.
+            # The old arc + detached triangle read as a cut "C" at
+            # menu size; the polyline arc keeps the gap and the
+            # arrowhead exactly where they are drawn.
+            cx, cy, r = x + s // 2, y + s * 0.54, s * 0.40
+            pontos = [(cx + r * math.cos(math.radians(a)),
+                       cy + r * math.sin(math.radians(a)))
+                      for a in range(-90, 181, 6)]
+            pg.draw.lines(self.tela, cor, False, pontos, g)
+            topo = cy - r
+            pg.draw.line(self.tela, cor, (x + s * 0.22, topo),
+                         (cx, topo), g)
+            pg.draw.polygon(self.tela, cor, [(x, topo),
+                                             (x + s * 0.34, topo - s * 0.14),
+                                             (x + s * 0.34, topo + s * 0.14)])
         elif tipo == 'sistemas':
             pg.draw.rect(self.tela, cor, (x, y + s // 4, s, s * 5 // 8), border_radius=s // 5)
             pg.draw.rect(self.tela, cor, (x + s // 8, y + s * 7 // 16, s // 4, s // 8))
@@ -3402,13 +3442,17 @@ class Tela:
         nome, caminho = capa
         if not caminho or not os.path.isfile(caminho):
             return nome, None
-        if self._previa_cache[0] == caminho:
-            return nome, self._previa_cache[1]
+        try:
+            mtime = os.path.getmtime(caminho)
+        except OSError:
+            return nome, None
+        if self._previa_cache[0] == caminho and self._previa_cache[1] == mtime:
+            return nome, self._previa_cache[2]
         try:
             sup = self.pg.image.load(caminho)
         except Exception:  # noqa: BLE001 - no preview, progress still works
             return nome, None
-        self._previa_cache = (caminho, sup)
+        self._previa_cache = (caminho, mtime, sup)
         return nome, sup
 
     def _seta(self, x, y, cima=True):
@@ -4371,11 +4415,12 @@ def baixar_tipo(tela, tipo):
 
 
 def reduzir_capas_tela(tela):
-    """Resize covers (main menu): confirm, run with progress and
+    """Shrink cover size (main menu): confirm, run with progress and
     cancel on the back button, report — the same pattern as
     baixar_tipo, without needing a key or the network."""
     if tela.menu([T['reduzir_sim'], T['nao']],
-                 [T['reduzir_confirma1'], T['reduzir_confirma2']],
+                 [T['reduzir_confirma1'], T['reduzir_confirma2'],
+                  T['reduzir_confirma3']],
                  icones=['reduzir', 'voltar']) != 0:
         return
     estado = {'parar': False}
