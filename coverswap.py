@@ -65,6 +65,15 @@ How it works
     iiDB images) shown for CoverSwap itself in Tools; the choice is
     saved in config.json and applied at once (the marquee is kept
     too). The image masters live next to coverswap.py.
+  - Resizing: main menu > Reduzir capas shrinks every *-thumb.png
+    cover larger than 512px down to 512px (same name, same PNG
+    format), so browsing the game grid does not stutter on weak
+    handhelds while EmulationStation decodes 1000x1000 covers on
+    demand. Originals are kept in system/covers-backup/<system>/
+    (never overwritten), free space is checked before anything is
+    touched, and running it again only shrinks what is new. It
+    needs PIL (Pillow); without it, it says so and changes nothing.
+    gamelist.xml and the other image types are never touched.
   - Updating: main menu > Atualizar CoverSwap checks the latest GitHub
     release (numbered versions, vX.Y.Z); when there is a newer one it
     downloads the release, replaces coverswap.py and the tools files
@@ -82,7 +91,7 @@ How it works
 
 Usage
   On the device: Tools > CoverSwap (screen and controller, pygame).
-  Over SSH:      python3 coverswap.py --texto [--simular | --desfazer]
+  Over SSH:      python3 coverswap.py --texto [--simular | --desfazer | --reduzir]
   Testing:       CAPAS_ROMS=/path/to/roms python3 coverswap.py --texto --simular
 
 The key goes in key-iidb.txt, next to this file (one line). It is only sent to
@@ -111,7 +120,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.9'
+VERSAO = '1.2.10'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -127,6 +136,7 @@ AGENTE = f'CoverSwap/{VERSAO}'
 LOTE = 25                 # most lookups per batch (API limit)
 PAUSA = 0.3               # seconds between batches, to stay well under the limits
 LADO_MAX = 1000           # covers larger than this (pixels) are scaled down
+LADO_CAPA_REDUZIDA = 512  # main menu > Reduzir capas: covers shrink to this
 ORIGINAIS = '.originais-coverswap'
 # The CoverSwap image shown for the app itself in Tools: the
 # rectangular cover (600x800, the default) or the square one (800x800,
@@ -360,6 +370,18 @@ TRADUCOES = {
         'reinicio_es': 'O gamelist mudou: o EmulationStation vai reiniciar sozinho para mostrar as imagens novas.',
         'desfeito': 'Arquivos originais de volta: {n}',
         'desfeito_criados': 'Arquivos e campos criados removidos: {n}',
+        'reduzir_capas': 'Reduzir capas (512px)',
+        'reduzir_confirma1': 'Reduzir as capas maiores que 512px?',
+        'reduzir_confirma2': 'As originais ficam guardadas em system/covers-backup/.',
+        'reduzir_sim': 'Sim, reduzir',
+        'reduzir_lendo': 'Procurando capas...',
+        'reduzir_sem_pil': 'Este aparelho não tem a biblioteca de imagem (PIL) que a redução usa. Nada foi alterado.',
+        'reduzir_sem_espaco': 'Espaço livre insuficiente para guardar as originais. Nada foi alterado.',
+        'reduzir_nenhuma': 'Nenhuma capa maior que 512px encontrada.',
+        'reduzir_resumo': 'Capas reduzidas: {n}   {antes} MB -> {depois} MB',
+        'reduzir_erros': 'Erros: {n}',
+        'reduzir_backup': 'Originais em system/covers-backup/. Reinicie o EmulationStation para sentir o efeito.',
+        'reduzir_cancelado': 'Parado. As capas já reduzidas continuam reduzidas.',
         'cancelar_qualquer': 'Aperte qualquer botão para parar',
         'cancelado': 'Parado. O que já foi trocado continua trocado.',
         'aguarde_limite': 'Limite de pedidos do iiDB: aguardando {s} s...',
@@ -535,6 +557,18 @@ TRADUCOES = {
         'reinicio_es': 'The gamelist changed: EmulationStation will restart by itself to show the new images.',
         'desfeito': 'Original files restored: {n}',
         'desfeito_criados': 'Created files and fields removed: {n}',
+        'reduzir_capas': 'Resize covers (512px)',
+        'reduzir_confirma1': 'Resize covers larger than 512px?',
+        'reduzir_confirma2': 'The originals are kept in system/covers-backup/.',
+        'reduzir_sim': 'Yes, resize',
+        'reduzir_lendo': 'Looking for covers...',
+        'reduzir_sem_pil': 'This device does not have the image library (PIL) the resize needs. Nothing was changed.',
+        'reduzir_sem_espaco': 'Not enough free space to keep the originals. Nothing was changed.',
+        'reduzir_nenhuma': 'No cover larger than 512px found.',
+        'reduzir_resumo': 'Covers resized: {n}   {antes} MB -> {depois} MB',
+        'reduzir_erros': 'Errors: {n}',
+        'reduzir_backup': 'Originals in system/covers-backup/. Restart EmulationStation to feel the effect.',
+        'reduzir_cancelado': 'Stopped. Covers already resized stay resized.',
         'cancelar_qualquer': 'Press any button to stop',
         'cancelado': 'Stopped. Covers already replaced stay replaced.',
         'aguarde_limite': 'iiDB request limit: waiting {s} s...',
@@ -1740,6 +1774,122 @@ def desfazer():
     return restaurados, removidos
 
 
+def _pasta_backup_capas(roms=None):
+    """Where the resize keeps the original covers:
+    system/covers-backup/, next to the roms folder (on the device,
+    /userdata/system/covers-backup/). CAPAS_BACKUP overrides it
+    (testing)."""
+    env = os.environ.get('CAPAS_BACKUP')
+    if env:
+        return env
+    base = os.path.dirname(os.path.abspath(roms or ROMS))
+    return os.path.join(base, 'system', 'covers-backup')
+
+
+def _listar_thumbs(roms=None):
+    """[(system, path)] of every *-thumb.png cover, top level of each
+    system's images/ folder only — the covers, nothing else (no
+    fanart, marquee or screenshot, and never the originals kept in
+    images/.originais-coverswap/)."""
+    roms = roms or ROMS
+    arquivos = []
+    try:
+        sistemas = sorted(os.listdir(roms))
+    except OSError:
+        return arquivos
+    for sistema in sistemas:
+        pasta = os.path.join(roms, sistema, 'images')
+        try:
+            nomes = sorted(os.listdir(pasta))
+        except OSError:
+            continue
+        for nome in nomes:
+            if nome.endswith('-thumb.png'):
+                caminho = os.path.join(pasta, nome)
+                if os.path.isfile(caminho):
+                    arquivos.append((sistema, caminho))
+    return arquivos
+
+
+def reduzir_capas(progresso=None, parar=None, roms=None, backup=None):
+    """Shrinks every *-thumb.png cover larger than LADO_CAPA_REDUZIDA
+    down to that size, same name and PNG format, swapped in
+    atomically (tmp + replace). The originals go to
+    system/covers-backup/<system>/, never overwriting a backup that
+    is already there, so running it again after downloading new
+    covers is safe (covers already at 512px are skipped). Free space
+    for the backup plus a margin is checked before anything is
+    touched. gamelist.xml and the other image types are never
+    touched, and Undo does not restore these originals (they live
+    outside images/.originais-coverswap/).
+
+    Needs PIL (Pillow), imported here so the rest of the app never
+    depends on it: without PIL it returns status 'sem_pil' and
+    changes nothing. progresso(sistema, feitos, total, caminho) is
+    called before each cover; parar() returning True stops between
+    covers (what was already resized stays resized).
+
+    Returns a dict: status ('ok', 'sem_pil' or 'sem_espaco'), total
+    covers found, reduzidas, antes/depois in bytes (only the resized
+    ones), erros and parado."""
+    cont = {'status': 'ok', 'total': 0, 'reduzidas': 0, 'antes': 0,
+            'depois': 0, 'erros': 0, 'parado': False}
+    try:
+        from PIL import Image
+    except ImportError:
+        cont['status'] = 'sem_pil'
+        return cont
+    roms = roms or ROMS
+    backup = backup or _pasta_backup_capas(roms)
+    arquivos = _listar_thumbs(roms)
+    cont['total'] = len(arquivos)
+    total_bytes = 0
+    for _, caminho in arquivos:
+        try:
+            total_bytes += os.path.getsize(caminho)
+        except OSError:
+            pass
+    try:
+        livre = shutil.disk_usage(roms if os.path.isdir(roms)
+                                  else os.path.dirname(os.path.abspath(roms))).free
+    except OSError:
+        livre = 0
+    if livre < total_bytes + 200 * 1024 * 1024:
+        cont['status'] = 'sem_espaco'
+        return cont
+    for i, (sistema, caminho) in enumerate(arquivos, 1):
+        if parar is not None and parar():
+            cont['parado'] = True
+            break
+        if progresso is not None:
+            progresso(sistema, i, len(arquivos), caminho)
+        try:
+            with Image.open(caminho) as img:
+                if max(img.size) <= LADO_CAPA_REDUZIDA:
+                    continue
+                pasta_backup = os.path.join(backup, sistema)
+                destino = os.path.join(pasta_backup, os.path.basename(caminho))
+                if not os.path.exists(destino):
+                    os.makedirs(pasta_backup, exist_ok=True)
+                    shutil.copy2(caminho, destino)
+                antes = os.path.getsize(caminho)
+                img.thumbnail((LADO_CAPA_REDUZIDA, LADO_CAPA_REDUZIDA),
+                              Image.LANCZOS)
+                tmp = caminho + '.tmp'
+                img.save(tmp, 'PNG', optimize=True)
+            os.replace(tmp, caminho)
+            cont['antes'] += antes
+            cont['depois'] += os.path.getsize(caminho)
+            cont['reduzidas'] += 1
+        except Exception:  # noqa: BLE001 - one bad cover never stops the rest
+            cont['erros'] += 1
+            try:
+                os.remove(caminho + '.tmp')
+            except OSError:
+                pass
+    return cont
+
+
 # ---------------------------------------------------------------- main job
 def ler_cache():
     try:
@@ -2825,6 +2975,33 @@ def atualizar(tela):
 
 # ---------------------------------------------------------------- text mode (SSH)
 def modo_texto(args):
+    if '--reduzir' in args:
+        sistema_atual = [None]
+
+        def progresso(sis, i, n, caminho):
+            if sis != sistema_atual[0]:
+                sistema_atual[0] = sis
+                print(T['sistema'].format(sis=sis, i=i, n=n))
+
+        cont = reduzir_capas(progresso=progresso)
+        if cont['status'] == 'sem_pil':
+            print(T['reduzir_sem_pil'])
+        elif cont['status'] == 'sem_espaco':
+            print(T['reduzir_sem_espaco'])
+        elif not cont['reduzidas']:
+            print(T['reduzir_nenhuma'])
+            if cont['erros']:
+                print(T['reduzir_erros'].format(n=cont['erros']))
+        else:
+            print(T['fim'])
+            print(T['reduzir_resumo'].format(
+                n=cont['reduzidas'],
+                antes=cont['antes'] // (1024 * 1024),
+                depois=cont['depois'] // (1024 * 1024)))
+            if cont['erros']:
+                print(T['reduzir_erros'].format(n=cont['erros']))
+            print(T['reduzir_backup'])
+        return
     if '--desfazer' in args:
         restaurados, removidos = desfazer()
         msg = T['desfeito'].format(n=restaurados)
@@ -3178,6 +3355,12 @@ class Tela:
                                              (x + s // 2, y + s * 11 // 16)])
             pg.draw.line(self.tela, cor, (x + s // 8, y + s * 3 // 4),
                          (x + s * 7 // 8, y + s * 3 // 4), g)
+        elif tipo == 'reduzir':
+            # shrink: big outline, small filled square in the corner
+            pg.draw.rect(self.tela, cor, (x, y, s, s), 2, border_radius=3)
+            pg.draw.rect(self.tela, cor, (x + s * 7 // 16, y + s * 7 // 16,
+                                          s * 9 // 16, s * 9 // 16),
+                         border_radius=3)
         else:
             pg.draw.circle(self.tela, cor, (x + s // 2, y + s // 2), s // 4)
 
@@ -4187,6 +4370,50 @@ def baixar_tipo(tela, tipo):
     tela.mensagem(linhas_msg)
 
 
+def reduzir_capas_tela(tela):
+    """Resize covers (main menu): confirm, run with progress and
+    cancel on the back button, report — the same pattern as
+    baixar_tipo, without needing a key or the network."""
+    if tela.menu([T['reduzir_sim'], T['nao']],
+                 [T['reduzir_confirma1'], T['reduzir_confirma2']],
+                 icones=['reduzir', 'voltar']) != 0:
+        return
+    estado = {'parar': False}
+
+    def parar():
+        if any(ev in ('voltar', 'sair') for ev in tela.eventos()):
+            estado['parar'] = True
+        return estado['parar']
+
+    tela.progresso(T['reduzir_lendo'], 0, 0)
+    cont = reduzir_capas(
+        progresso=lambda sis, i, n, caminho: tela.progresso(
+            T['sistema'].format(sis=sis, i=i, n=n), i, n,
+            capa=(os.path.basename(caminho), caminho)),
+        parar=parar)
+    if cont['status'] == 'sem_pil':
+        tela.mensagem([T['reduzir_sem_pil']])
+        return
+    if cont['status'] == 'sem_espaco':
+        tela.mensagem([T['reduzir_sem_espaco']])
+        return
+    if not cont['reduzidas'] and not cont['parado']:
+        linhas_msg = [T['reduzir_nenhuma']]
+        if cont['erros']:
+            linhas_msg.append(T['reduzir_erros'].format(n=cont['erros']))
+        tela.mensagem(linhas_msg)
+        return
+    linhas_msg = [T['reduzir_cancelado'] if cont['parado'] else T['fim'],
+                  T['reduzir_resumo'].format(
+                      n=cont['reduzidas'],
+                      antes=cont['antes'] // (1024 * 1024),
+                      depois=cont['depois'] // (1024 * 1024))]
+    if cont['erros']:
+        linhas_msg.append(T['reduzir_erros'].format(n=cont['erros']))
+    linhas_msg.append(T['reduzir_backup'])
+    tela.mensagem(linhas_msg)
+
+
 def baixar_imagens(tela):
     """Download images submenu: one option per image type, B back to
     the main menu. Each option downloads that type for the chosen
@@ -4241,19 +4468,22 @@ def modo_tela(pg, migrou=False):
     sel_menu = 0  # the main menu reopens on the last option used
     while True:
         escolha = tela.menu([T['baixar_imagens'], T['escolher'], T['simular'], T['desfazer'],
-                             T['config'], T['atualizar'], T['sair']],
+                             T['reduzir_capas'], T['config'], T['atualizar'], T['sair']],
                             [T['versao_atual'].format(versao=VERSAO)],
                             icones=['atualizar', 'lista', 'simular', 'desfazer',
-                                    'config', 'atualizar', 'sair'],
+                                    'reduzir', 'config', 'atualizar', 'sair'],
                             painel=True, subtitulo=True, sel_inicial=sel_menu)
-        if escolha == 6:
+        if escolha == 7:
             break
         sel_menu = escolha
-        if escolha == 5:
+        if escolha == 6:
             atualizar(tela)
             continue
-        if escolha == 4:
+        if escolha == 5:
             configuracoes(tela)
+            continue
+        if escolha == 4:
+            reduzir_capas_tela(tela)
             continue
         if escolha == 3:
             restaurados, removidos = desfazer()

@@ -8,7 +8,7 @@ CoverSwap
 ![Platform](https://img.shields.io/badge/platform-Batocera%20%7C%20Knulli-orange)
 ![Last commit](https://img.shields.io/github/last-commit/NunoWired/CoverSwap)
 
-Version 1.2.9
+Version 1.2.10
 
 App by NunoWired.
 
@@ -217,6 +217,21 @@ button (A) picks the option and the back button (B) goes back or exits.
   removes the files and gamelist fields created for games with no field
   (recorded in `cache.json` when they were created, so only those are
   removed; the removals are listed in `relatorio.txt`).
+- **Resize covers (512px)**: shrinks every `*-thumb.png` cover larger
+  than 512px down to 512px, same name and PNG format. Downloaded covers
+  arrive at 1000x1000, and on a weak handheld EmulationStation decodes
+  each one as it scrolls into view, which makes browsing the game grid
+  stutter on the first pass; at 512px it stays smooth, with no visible
+  loss on a small screen. The originals are kept in
+  `system/covers-backup/<system>/` (never overwritten), free space is
+  checked before anything is touched, and running it again after
+  downloading new covers only shrinks what is new. Progress shows with
+  cancel on the back button, and the end screen reports how many covers
+  shrank and the size before and after. It needs PIL (Pillow) on the
+  device; without it, it says so and changes nothing. `gamelist.xml`
+  and the other image types (logos, backgrounds, screenshots) are never
+  touched, and **Undo** does not restore these originals. Restart
+  EmulationStation afterwards to feel the effect.
 - **Settings**: the app language (**Idioma / Language**: English or
   Português, default English), the **Back button** (press the button that
   goes back everywhere: menus, message screens, and to stop the download),
@@ -305,6 +320,7 @@ From the computer, via SSH, it also works without a screen:
     python3 /userdata/system/coverswap/coverswap.py --texto            # swap
     python3 /userdata/system/coverswap/coverswap.py --texto --simular  # simulate
     python3 /userdata/system/coverswap/coverswap.py --texto --desfazer # undo
+    python3 /userdata/system/coverswap/coverswap.py --texto --reduzir  # resize covers to 512px
 
 
 Files in `system/coverswap/`
