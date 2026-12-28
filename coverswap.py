@@ -111,7 +111,7 @@ import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-VERSAO = '1.2.8'
+VERSAO = '1.2.9'
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ROMS = os.environ.get('CAPAS_ROMS', '/userdata/roms')
 ARQ_CHAVE = os.path.join(PASTA, 'key-iidb.txt')
@@ -1211,7 +1211,9 @@ def _escrever_campo_gamelist(jogo, campo):
     if valor is None:
         return False
     alvo = None
-    for m in re.finditer(r'<game>.*?</game>', texto, re.DOTALL):
+    # ScreenScraper writes <game id="...">: accept attributes on the
+    # tag (1.2.9) — never <gameList>, never a self-closing <game/>.
+    for m in re.finditer(r'<game\b[^>]*(?<!/)>.*?</game>', texto, re.DOTALL):
         bloco = m.group(0)
         mp = re.search(r'<path>(.*?)</path>', bloco, re.DOTALL)
         if mp is None:
@@ -1268,7 +1270,9 @@ def _remover_campo_gamelist(gamelist, rom, campo):
     except (OSError, ValueError, ET.ParseError):
         return False
     alvo = None
-    for m in re.finditer(r'<game>.*?</game>', texto, re.DOTALL):
+    # Same block match as _escrever_campo_gamelist: <game> may carry
+    # attributes (ScreenScraper's id), <gameList> never matches (1.2.9).
+    for m in re.finditer(r'<game\b[^>]*(?<!/)>.*?</game>', texto, re.DOTALL):
         bloco = m.group(0)
         mp = re.search(r'<path>(.*?)</path>', bloco, re.DOTALL)
         if mp is None:

@@ -8,7 +8,7 @@ CoverSwap
 ![Platform](https://img.shields.io/badge/platform-Batocera%20%7C%20Knulli-orange)
 ![Last commit](https://img.shields.io/github/last-commit/NunoWired/CoverSwap)
 
-Version 1.2.8
+Version 1.2.9
 
 App by NunoWired.
 
