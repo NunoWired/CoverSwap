@@ -8,7 +8,7 @@ CoverSwap
 ![Platform](https://img.shields.io/badge/platform-Batocera%20%7C%20Knulli-orange)
 ![Last commit](https://img.shields.io/github/last-commit/NunoWired/CoverSwap)
 
-Version 1.2.11
+Version 1.2.12
 
 App by NunoWired.
 
@@ -101,8 +101,8 @@ No SSH and no terminal, like PortMaster:
    `system/coverswap/install.log`.
 5. After a successful install, the installer deletes itself: the
    **Install CoverSwap** item disappears from the **Tools** menu after
-   updating the game lists. To update CoverSwap later, use **Update
-   CoverSwap** inside the app (see Usage) — the installer is only needed
+   updating the game lists. To update CoverSwap later, use **Settings >
+   Update CoverSwap** inside the app (see Usage) — the installer is only needed
    again if you delete the app or want to reinstall from scratch.
 6. Then open **Tools > CoverSwap**. The first time, the app's assistant
    asks for your iiDB key and tests the connection — the key is not asked
@@ -191,6 +191,46 @@ button (A) picks the option and the back button (B) goes back or exits.
   previous covers)** puts them all back — except the icons, which
   Undo swaps never touches. Games with no image field yet follow the rule in "Games with
   no image yet" above.
+- **Apply**: actions on covers already on the device.
+  - **Shrink cover size (512px)**: shrinks every `*-thumb.png` cover larger
+    than 512px down to 512px, same name and PNG format. Downloaded covers
+    arrive at 1000x1000, and on a weak handheld EmulationStation decodes
+    each one as it scrolls into view, which makes browsing the game grid
+    stutter on the first pass; at 512px it stays smooth, with no visible
+    loss on a small screen. The originals are kept in
+    `system/covers-backup/<system>/` (never overwritten), free space is
+    checked before anything is touched, and running it again after
+    downloading new covers only shrinks what is new. Progress shows with
+    cancel on the back button, and the end screen reports how many covers
+    shrank and the size before and after. It needs PIL (Pillow) on the
+    device; without it, it says so and changes nothing. `gamelist.xml`
+    and the other image types (logos, backgrounds, screenshots) are never
+    touched, and **Undo swaps** does not restore these originals (the
+    shrink confirmation screen says so too). Restart
+    EmulationStation afterwards to feel the effect. The way back is
+    **Restore original cover size**, below.
+  - **Restore original cover size**: puts the kept originals back over
+    the shrunk covers. A cover is restored only while it is still
+    shrunk (longest side up to 512px): a cover already larger than
+    that — possibly re-downloaded new art — is skipped and never
+    overwritten, and so is a kept original whose cover is missing.
+    The confirmation shows how many will come back and how many are
+    skipped; restoring consumes the kept copy, so shrinking again
+    keeps a fresh one. Restart EmulationStation afterwards to see
+    the covers at their original size.
+  - **Apply frame to covers**: pastes the system's frame, rounded corners
+    included, onto a cover that is already on the device — one game cover,
+    every cover of a system at once, or a loose `.jpg`/`.png` file you
+    pick in a folder browser, choosing which system's frame to use. The
+    composition is the same one downloads get, same name and format, so a
+    `.jpg` keeps black clipped corners and a `.png` keeps them
+    transparent. The original image is kept in
+    `images/.originais-coverswap/` (next to the image, for a loose file),
+    so **Undo swaps** restores it. Covers the app already framed are
+    skipped in the whole-system run and warned about in the single ones; a
+    cover framed outside the app cannot be recognized and would get a
+    second frame. Restart EmulationStation afterwards to see the framed
+    covers.
 - **Choose**: the pickers.
   - **Choose systems**: which systems to process right now. A
     checks/unchecks, B goes back saving; with nothing checked, all
@@ -217,22 +257,6 @@ button (A) picks the option and the back button (B) goes back or exits.
   removes the files and gamelist fields created for games with no field
   (recorded in `cache.json` when they were created, so only those are
   removed; the removals are listed in `relatorio.txt`).
-- **Shrink cover size (512px)**: shrinks every `*-thumb.png` cover larger
-  than 512px down to 512px, same name and PNG format. Downloaded covers
-  arrive at 1000x1000, and on a weak handheld EmulationStation decodes
-  each one as it scrolls into view, which makes browsing the game grid
-  stutter on the first pass; at 512px it stays smooth, with no visible
-  loss on a small screen. The originals are kept in
-  `system/covers-backup/<system>/` (never overwritten), free space is
-  checked before anything is touched, and running it again after
-  downloading new covers only shrinks what is new. Progress shows with
-  cancel on the back button, and the end screen reports how many covers
-  shrank and the size before and after. It needs PIL (Pillow) on the
-  device; without it, it says so and changes nothing. `gamelist.xml`
-  and the other image types (logos, backgrounds, screenshots) are never
-  touched, and **Undo swaps** does not restore these originals (the
-  shrink confirmation screen says so too). Restart
-  EmulationStation afterwards to feel the effect.
 - **Settings**: the app language (**Idioma / Language**: English or
   Português, default English), the **Back button** (press the button that
   goes back everywhere: menus, message screens, and to stop the download),
@@ -242,8 +266,8 @@ button (A) picks the option and the back button (B) goes back or exits.
   game lists to see it), the **Primary source** and **Secondary source**
   (iiDB / SteamGridDB / None for the secondary) and the **SteamGridDB**
   filters (see below; the screen also shows whether the SteamGridDB key
-  is set, never the key itself), saved in `config.json` and remembered the
-  next time you open it.
+  is set, never the key itself) and **Update CoverSwap** (see below),
+  saved in `config.json` and remembered the next time you open it.
 
 ### Second source: SteamGridDB
 
@@ -283,7 +307,7 @@ downloaded instead of freezing.
 
 ### Update CoverSwap
 
-Checks GitHub for a newer version (numbered versions, vX.Y.Z — the current
+**Settings > Update CoverSwap** checks GitHub for a newer version (numbered versions, vX.Y.Z — the current
 version shows in the main menu, under the title). The check uses the normal
 GitHub page (`github.com/.../releases/latest`), not the GitHub API: the API
 is limited to 60 requests per hour without login and may return 403,
@@ -322,6 +346,7 @@ From the computer, via SSH, it also works without a screen:
     python3 /userdata/system/coverswap/coverswap.py --texto --simular  # simulate
     python3 /userdata/system/coverswap/coverswap.py --texto --desfazer # undo
     python3 /userdata/system/coverswap/coverswap.py --texto --reduzir  # resize covers to 512px
+    python3 /userdata/system/coverswap/coverswap.py --texto --restaurar # restore original cover size
 
 
 Files in `system/coverswap/`
